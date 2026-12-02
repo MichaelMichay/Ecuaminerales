@@ -1,79 +1,365 @@
+
 {% extends 'base.html' %}
 
 {% block content %}
 
-<div class="card shadow-sm">
+<div class="container-fluid py-3">
 
-    <div class="card-body">
+    <div class="card shadow-sm border-0">
 
-        <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="card-body p-4">
 
-            <div>
-                <h3>Nueva Orden</h3>
-                <p class="text-muted mb-0">
-                    Solicitud digital.
-                </p>
+            <!-- ENCABEZADO -->
+            <div class="d-flex justify-content-between
+                        align-items-center flex-wrap gap-2 mb-4">
+
+                <div>
+                    <h3 class="fw-bold mb-1">
+                        <i class="bi bi-clipboard-plus me-2"></i>
+                        Nueva Orden de Tiro
+                    </h3>
+
+                    <p class="text-muted mb-0">
+                        Solicitud digital de materiales
+                    </p>
+                </div>
+
+                <a href="{% url 'panel_perforista' %}"
+                   class="btn btn-outline-secondary">
+
+                    <i class="bi bi-arrow-left me-1"></i>
+                    Volver
+
+                </a>
+
             </div>
 
-            <a href="{% url 'panel_perforista' %}" class="btn btn-secondary">
-                Volver
-            </a>
+            <hr>
+
+            <!-- ERRORES DEL FORMULARIO -->
+            {% if form_orden.non_field_errors %}
+                <div class="alert alert-danger">
+                    {{ form_orden.non_field_errors }}
+                </div>
+            {% endif %}
+
+            <!-- FORMULARIO PRINCIPAL -->
+            <form method="POST" id="formOrdenTiro">
+
+                {% csrf_token %}
+
+                <!-- INFORMACIÓN DE LA SOLICITUD -->
+                <h5 class="fw-semibold mb-3">
+
+                    <i class="bi bi-file-earmark-text me-2 text-primary"></i>
+                    Información de la solicitud
+
+                </h5>
+
+                <div class="row g-3">
+
+                    <!-- CANTIDAD DE TIROS -->
+                    <div class="col-md-6">
+
+                        <label class="form-label fw-semibold">
+                            Cantidad de tiros
+                            <span class="text-danger">*</span>
+                        </label>
+
+                        {{ form_orden.cantidad_tiros }}
+
+                        {% if form_orden.cantidad_tiros.errors %}
+                            <div class="text-danger small mt-1">
+                                {{ form_orden.cantidad_tiros.errors }}
+                            </div>
+                        {% endif %}
+
+                    </div>
+
+                    <!-- METROS DE MECHA -->
+                    <div class="col-md-6">
+
+                        <label class="form-label fw-semibold">
+                            Metros de mecha por tiro
+                            <span class="text-danger">*</span>
+                        </label>
+
+                        {{ form_orden.metros_mecha }}
+
+                        <div class="form-text">
+                            Ejemplo: 1.8 metros por cada tiro.
+                        </div>
+
+                        {% if form_orden.metros_mecha.errors %}
+                            <div class="text-danger small mt-1">
+                                {{ form_orden.metros_mecha.errors }}
+                            </div>
+                        {% endif %}
+
+                    </div>
+
+                    <!-- LUGAR -->
+                    <div class="col-md-6">
+
+                        <label class="form-label fw-semibold">
+                            Lugar de consumo
+                            <span class="text-danger">*</span>
+                        </label>
+
+                        {{ form_orden.lugar }}
+
+                        {% if form_orden.lugar.errors %}
+                            <div class="text-danger small mt-1">
+                                {{ form_orden.lugar.errors }}
+                            </div>
+                        {% endif %}
+
+                    </div>
+
+                    <!-- OBSERVACIONES -->
+                    <div class="col-12">
+
+                        <label class="form-label fw-semibold">
+                            Observación
+                        </label>
+
+                        {{ form_orden.observacion }}
+
+                        {% if form_orden.observacion.errors %}
+                            <div class="text-danger small mt-1">
+                                {{ form_orden.observacion.errors }}
+                            </div>
+                        {% endif %}
+
+                    </div>
+
+                </div>
+
+                <!-- SELECCIÓN DE MATERIALES -->
+                <div class="card border mt-4 mb-4">
+
+                    <div class="card-header bg-primary text-white py-3">
+
+                        <h5 class="mb-0">
+
+                            <i class="bi bi-box-seam me-2"></i>
+                            Selección de materiales
+
+                        </h5>
+
+                    </div>
+
+                    <div class="card-body">
+
+                        <p class="text-muted small mb-3">
+                            Seleccione los materiales que
+                            correspondan a la solicitud.
+                            Únicamente se muestran los
+                            productos activos del inventario.
+                        </p>
+
+                        <div class="row g-3">
+
+                            <!-- TIPO DE EXPLOSIVO -->
+                            <div class="col-md-6">
+
+                                <label for="explosivo_id"
+                                       class="form-label fw-semibold">
+
+                                    Tipo de explosivo
+                                    <span class="text-danger">*</span>
+
+                                </label>
+
+                                <select
+                                    name="explosivo_id"
+                                    id="explosivo_id"
+                                    class="form-select"
+                                    required
+                                >
+
+                                    <option value="">
+                                        -- Seleccione un explosivo --
+                                    </option>
+
+                                    {% for explosivo in explosivos_disponibles %}
+
+                                        <option
+                                            value="{{ explosivo.id }}"
+                                            {% if explosivo_seleccionado == explosivo.id|stringformat:"s" %}
+                                                selected
+                                            {% endif %}
+                                        >
+                                            {{ explosivo.nombre_insumo }}
+                                        </option>
+
+                                    {% empty %}
+
+                                        <option value="" disabled>
+                                            No existen explosivos activos
+                                        </option>
+
+                                    {% endfor %}
+
+                                </select>
+
+                                <div class="form-text">
+                                    Seleccione el producto
+                                    autorizado para esta orden.
+                                </div>
+
+                            </div>
+
+                            <!-- TIPO DE MECHA -->
+                            <div class="col-md-6">
+
+                                <label for="mecha_id"
+                                       class="form-label fw-semibold">
+
+                                    Tipo de mecha
+                                    <span class="text-danger">*</span>
+
+                                </label>
+
+                                <select
+                                    name="mecha_id"
+                                    id="mecha_id"
+                                    class="form-select"
+                                    required
+                                >
+
+                                    <option value="">
+                                        -- Seleccione una mecha --
+                                    </option>
+
+                                    {% for mecha in mechas_disponibles %}
+
+                                        <option
+                                            value="{{ mecha.id }}"
+                                            {% if mecha_seleccionada == mecha.id|stringformat:"s" %}
+                                                selected
+                                            {% endif %}
+                                        >
+                                            {{ mecha.nombre_insumo }}
+                                        </option>
+
+                                    {% empty %}
+
+                                        <option value="" disabled>
+                                            No existen mechas activas
+                                        </option>
+
+                                    {% endfor %}
+
+                                </select>
+
+                                <div class="form-text">
+                                    Seleccione la variante
+                                    correspondiente.
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                        <!-- AVISO SIN MATERIALES -->
+                        {% if not explosivos_disponibles or not mechas_disponibles %}
+
+                            <div class="alert alert-warning mt-3 mb-0">
+
+                                <i class="bi bi-exclamation-triangle me-2"></i>
+
+                                No existen todos los materiales
+                                necesarios para completar la solicitud.
+
+                                Comuníquese con el responsable
+                                del inventario.
+
+                            </div>
+
+                        {% endif %}
+
+                        <!-- INFORMACIÓN IMPORTANTE -->
+                        <div class="alert alert-info mt-3 mb-0">
+
+                            <i class="bi bi-info-circle me-2"></i>
+
+                            <strong>Importante:</strong>
+
+                             El Bodeguero revisará
+                            los materiales y confirmará
+                            posteriormente 
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <!-- ACCIONES -->
+                <div class="d-flex justify-content-end
+                            flex-wrap gap-2 mt-4">
+
+                    <a href="{% url 'panel_perforista' %}"
+                       class="btn btn-outline-secondary">
+
+                        <i class="bi bi-x-circle me-1"></i>
+                        Cancelar
+
+                    </a>
+
+                    <button
+                        type="submit"
+                        class="btn btn-primary"
+                        id="btnEnviarOrden"
+                        {% if not explosivos_disponibles or not mechas_disponibles %}
+                            disabled
+                        {% endif %}
+                    >
+
+                        <i class="bi bi-send me-2"></i>
+                        Enviar solicitud
+
+                    </button>
+
+                </div>
+
+            </form>
 
         </div>
-
-        <hr>
-
-        <form method="POST">
-
-            {% csrf_token %}
-
-            <h5>Información de la solicitud</h5>
-
-            <div class="row mt-3">
-
-                <div class="col-md-6 mb-3">
-                    <label class="form-label">
-                        Cantidad de tiros
-                    </label>
-                    {{ form_orden.cantidad_tiros }}
-                </div>
-
-                <div class="col-md-6 mb-3">
-                    <label class="form-label">
-                        Metros de mecha por tiro
-                    </label>
-                    {{ form_orden.metros_mecha }}
-
-                    <small class="text-muted">
-                        Ejemplo: 1.8 metros por cada tiro.
-                    </small>
-                </div>
-
-                <div class="col-md-6 mb-3">
-                    <label class="form-label">
-                        Lugar de consumo
-                    </label>
-                    {{ form_orden.lugar }}
-                </div>
-
-                <div class="col-12 mb-3">
-                    <label class="form-label">
-                        Observación
-                    </label>
-                    {{ form_orden.observacion }}
-                </div>
-
-            </div>
-
-
-            <button type="submit" class="btn btn-primary">
-                Enviar Solicitud
-            </button>
-
-        </form>
 
     </div>
 
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+
+    const formulario = document.getElementById('formOrdenTiro');
+    const boton = document.getElementById('btnEnviarOrden');
+
+    if (!formulario || !boton) {
+        return;
+    }
+
+    formulario.addEventListener('submit', function () {
+
+        if (!formulario.checkValidity()) {
+            return;
+        }
+
+        boton.disabled = true;
+
+        boton.innerHTML = `
+            <span class="spinner-border spinner-border-sm me-2"
+                  role="status"
+                  aria-hidden="true"></span>
+            Enviando solicitud...
+        `;
+
+    });
+
+});
+</script>
 
 {% endblock %}

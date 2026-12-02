@@ -1,7 +1,7 @@
 """
 Django settings for ecuaminerales project.
 """
-
+import os
 import sys
 from pathlib import Path
 
@@ -22,8 +22,20 @@ SECRET_KEY = 'django-insecure-__0@4(1ss+h^w9)2tnu6%uv)m0f_qhvoa5$#=lnxpcewq_)5&=
 
 DEBUG = False
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = [
+    '127.0.0.1',
+    'localhost',
+    '192.168.0.110',
+]
 
+CSRF_TRUSTED_ORIGINS = [
+    'https://192.168.0.110',
+]
+
+SECURE_PROXY_SSL_HEADER = (
+    'HTTP_X_FORWARDED_PROTO',
+    'https',
+)
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -40,6 +52,7 @@ INSTALLED_APPS = [
     'polvorin',
     'guardias',
     'publico',
+    'despacho_rapido',
 ]
 
 MIDDLEWARE = [

@@ -1,0 +1,250 @@
+{% extends 'base.html' %}
+
+{% block content %}
+
+<div class="container-fluid py-3">
+
+    <!-- ENCABEZADO -->
+    <div class="d-flex justify-content-between align-items-center
+                flex-wrap gap-3 mb-4">
+
+        <div>
+            <h3 class="mb-1">
+                <i class="bi bi-percent text-primary"></i>
+                Configuración del IVA
+            </h3>
+
+            <p class="text-muted mb-0">
+                Administración económica del Despacho Rápido.
+            </p>
+        </div>
+
+        <a href="/sistema/dashboard/"
+           class="btn btn-outline-secondary">
+
+            <i class="bi bi-arrow-left"></i>
+            Volver al panel
+
+        </a>
+
+    </div>
+
+    <div class="row g-4">
+
+        <!-- FORMULARIO -->
+        <div class="col-lg-7">
+
+            <div class="card shadow-sm">
+
+                <div class="card-header bg-primary text-white">
+
+                    <h5 class="mb-0">
+                        <i class="bi bi-gear-fill"></i>
+                        Porcentaje de IVA
+                    </h5>
+
+                </div>
+
+                <div class="card-body">
+
+                    <div class="alert alert-info">
+
+                        <i class="bi bi-info-circle"></i>
+
+                        El porcentaje establecido se utilizará
+                        para calcular el valor económico
+                        referencial de los futuros despachos.
+
+                    </div>
+
+                    <form method="POST"
+                          action="{% url 'despacho_rapido:configurar_iva' %}">
+
+                        {% csrf_token %}
+
+                        {% if form.non_field_errors %}
+
+                            <div class="alert alert-danger">
+                                {{ form.non_field_errors }}
+                            </div>
+
+                        {% endif %}
+
+                        <div class="mb-4">
+
+                            <label
+                                for="{{ form.iva_porcentaje.id_for_label }}"
+                                class="form-label fw-bold"
+                            >
+                                Porcentaje de IVA (%)
+                            </label>
+
+                            <div class="input-group">
+
+                                <span class="input-group-text">
+                                    <i class="bi bi-percent"></i>
+                                </span>
+
+                                {{ form.iva_porcentaje }}
+
+                            </div>
+
+                            {% for error in form.iva_porcentaje.errors %}
+
+                                <div class="text-danger small mt-2">
+                                    {{ error }}
+                                </div>
+
+                            {% endfor %}
+
+                            <small class="text-muted">
+                                Ingresa un porcentaje entre 0 y 100,
+                                con un máximo de dos decimales.
+                            </small>
+
+                        </div>
+
+                        <hr>
+
+                        <div class="d-flex justify-content-end gap-2">
+
+                            <a href="/sistema/dashboard/"
+                               class="btn btn-secondary">
+
+                                <i class="bi bi-x-circle"></i>
+                                Cancelar
+
+                            </a>
+
+                            <button type="submit"
+                                    class="btn btn-success">
+
+                                <i class="bi bi-check-circle"></i>
+                                Guardar configuración
+
+                            </button>
+
+                        </div>
+
+                    </form>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        <!-- INFORMACIÓN ACTUAL -->
+        <div class="col-lg-5">
+
+            <div class="card shadow-sm mb-4">
+
+                <div class="card-header bg-light">
+
+                    <h5 class="mb-0">
+                        <i class="bi bi-clipboard-data text-primary"></i>
+                        Configuración vigente
+                    </h5>
+
+                </div>
+
+                <div class="card-body text-center">
+
+                    {% if configuracion %}
+
+                        <p class="text-muted mb-2">
+                            IVA configurado
+                        </p>
+
+                        <h1 class="display-5 fw-bold text-primary">
+                            {{ configuracion.iva_porcentaje|floatformat:2 }}%
+                        </h1>
+
+                        <span class="badge bg-success">
+                            Configuración registrada
+                        </span>
+
+                    {% else %}
+
+                        <h5 class="text-muted">
+                            Sin configuración registrada
+                        </h5>
+
+                        <span class="badge bg-warning text-dark">
+                            Pendiente de configurar
+                        </span>
+
+                    {% endif %}
+
+                </div>
+
+            </div>
+
+            <!-- AUDITORÍA -->
+            <div class="card shadow-sm mb-4">
+
+                <div class="card-header bg-light">
+
+                    <h5 class="mb-0">
+                        <i class="bi bi-clock-history text-primary"></i>
+                        Última actualización
+                    </h5>
+
+                </div>
+
+                <div class="card-body">
+
+                    {% if configuracion %}
+
+                        <p>
+                            <strong>Fecha:</strong>
+                            {{ configuracion.actualizado_en|date:"d/m/Y H:i" }}
+                        </p>
+
+                        <p class="mb-0">
+                            <strong>Responsable:</strong>
+
+                            {% if configuracion.actualizado_por %}
+                                {{ configuracion.actualizado_por }}
+                            {% else %}
+                                No registrado
+                            {% endif %}
+
+                        </p>
+
+                    {% else %}
+
+                        <p class="text-muted mb-0">
+                            Todavía no se han registrado
+                            modificaciones del IVA.
+                        </p>
+
+                    {% endif %}
+
+                </div>
+
+            </div>
+
+            <!-- AVISO -->
+            <div class="alert alert-warning">
+
+                <i class="bi bi-exclamation-triangle"></i>
+
+                <strong>Importante:</strong>
+
+                Los despachos confirmados conservarán
+                el porcentaje aplicado al momento de
+                la entrega.
+
+                Cambiar esta configuración no debe
+                modificar los comprobantes históricos.
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}

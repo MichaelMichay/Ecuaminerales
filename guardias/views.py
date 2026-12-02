@@ -229,15 +229,38 @@ def mis_ingresos(request):
         'lugar'
     ).order_by('fecha')
 
-    total_generado = registros.aggregate(
-        total=Sum('valor_total')
+     # Actividades confirmadas del trabajador.
+    registros_confirmados = registros.filter(
+     estado='CONFIRMADA'
+    )
+
+# Ingresos generados únicamente por actividades confirmadas.
+    total_generado = registros_confirmados.aggregate(
+    total=Sum('valor_total')
     )['total'] or Decimal('0.00')
 
+# Total de actividades registradas, independientemente del estado.
     total_actividades = registros.count()
 
+# Días con actividades registradas.
     dias_trabajados = registros.values(
-        'fecha'
-    ).distinct().count()
+    'fecha'
+   ).distinct().count()
+
+# Resumen por estado.
+    actividades_confirmadas = registros_confirmados.count()
+
+    actividades_pendientes = registros.filter(
+     estado='PENDIENTE'
+     ).count()
+
+    actividades_rechazadas = registros.filter(
+     estado='RECHAZADA'
+    ).count()
+
+    actividades_impugnadas = registros.filter(
+     estado='IMPUGNADA'
+    ).count()
 
     liquidacion = LiquidacionMensual.objects.filter(
         usuario=request.user,
@@ -253,6 +276,10 @@ def mis_ingresos(request):
         'total_generado': total_generado,
         'total_actividades': total_actividades,
         'dias_trabajados': dias_trabajados,
+        'actividades_confirmadas': actividades_confirmadas,
+        'actividades_pendientes': actividades_pendientes,
+        'actividades_rechazadas': actividades_rechazadas,
+        'actividades_impugnadas': actividades_impugnadas,
     }
 
     return render(

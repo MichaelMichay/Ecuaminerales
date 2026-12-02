@@ -1,0 +1,705 @@
+
+{% extends 'base.html' %}
+
+{% block content %}
+
+<style>
+    .anulacion-page {
+        --azul: #243b80;
+        --azul-oscuro: #172a61;
+        --borde: #e3e8f1;
+    }
+
+    .anulacion-page .encabezado {
+        background: linear-gradient(
+            135deg,
+            #243b80,
+            #172a61
+        );
+        border-radius: 14px;
+        padding: 24px;
+        color: white;
+    }
+
+    .anulacion-page .panel {
+        border: 1px solid var(--borde);
+        border-radius: 12px;
+        overflow: hidden;
+        background: white;
+        margin-bottom: 22px;
+    }
+
+    .anulacion-page .panel-titulo {
+        background: #f5f7fc;
+        border-bottom: 1px solid var(--borde);
+        padding: 15px 20px;
+        font-weight: 700;
+        color: var(--azul);
+    }
+
+    .anulacion-page .panel-contenido {
+        padding: 20px;
+    }
+
+    .anulacion-page .dato-etiqueta {
+        display: block;
+        font-size: 12px;
+        color: #697586;
+        margin-bottom: 5px;
+    }
+
+    .anulacion-page .dato-valor {
+        font-size: 14px;
+        font-weight: 600;
+        color: #25344f;
+        overflow-wrap: anywhere;
+    }
+
+    .anulacion-page .tabla-movimientos {
+        vertical-align: middle;
+        margin-bottom: 0;
+    }
+
+    .anulacion-page .tabla-movimientos th {
+        background: #f5f7fc;
+        font-size: 12px;
+        color: #52617a;
+        white-space: nowrap;
+    }
+
+    .anulacion-page .campo-obligatorio {
+        color: #dc3545;
+    }
+
+    .anulacion-page .confirmacion {
+        background: #fff9ed;
+        border: 1px solid #f0d69e;
+        border-radius: 10px;
+        padding: 16px;
+    }
+
+    .anulacion-page .acciones {
+        display: flex;
+        gap: 12px;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+    }
+
+    @media (max-width: 576px) {
+        .anulacion-page .encabezado {
+            padding: 18px;
+        }
+
+        .anulacion-page .panel-contenido {
+            padding: 14px;
+        }
+
+        .anulacion-page .acciones .btn {
+            width: 100%;
+        }
+    }
+</style>
+
+<div class="container-fluid py-4 anulacion-page">
+
+    <!-- ==================================== -->
+    <!-- ENCABEZADO -->
+    <!-- ==================================== -->
+
+    <div class="encabezado mb-4">
+
+        <div class="d-flex align-items-center gap-3">
+
+            <i class="bi bi-shield-exclamation fs-1"></i>
+
+            <div>
+                <h4 class="fw-bold mb-1">
+                    Anulación de despacho
+                </h4>
+
+                <p class="mb-0 small">
+                    ECUAMINERALES S.A. |
+                    Control de Inventario y Lotes
+                </p>
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- ==================================== -->
+    <!-- BOTÓN VOLVER -->
+    <!-- ==================================== -->
+
+    <div class="mb-3">
+
+        <a href="{% url 'ordenes' %}"
+           class="btn btn-outline-secondary">
+
+            <i class="bi bi-arrow-left me-1"></i>
+            Volver a órdenes
+
+        </a>
+
+    </div>
+
+    <!-- ==================================== -->
+    <!-- INFORMACIÓN DEL DESPACHO -->
+    <!-- ==================================== -->
+
+    <div class="panel">
+
+        <div class="panel-titulo">
+            <i class="bi bi-clipboard-data me-2"></i>
+            Información del despacho
+        </div>
+
+        <div class="panel-contenido">
+
+            <div class="row g-3">
+
+                <div class="col-md-3 col-6">
+                    <span class="dato-etiqueta">
+                        Número de despacho
+                    </span>
+
+                    <span class="dato-valor">
+                        #{{ despacho.id }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="dato-etiqueta">
+                        Orden de tiro
+                    </span>
+
+                    <span class="dato-valor">
+                        {{ orden.codigo_orden }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="dato-etiqueta">
+                        Fecha de despacho
+                    </span>
+
+                    <span class="dato-valor">
+                        {{ despacho.fecha_despacho|date:"d/m/Y H:i" }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="dato-etiqueta">
+                        Estado del despacho
+                    </span>
+
+                    {% if despacho.estado == 'ANULADO' %}
+
+                        <span class="badge bg-secondary">
+                            ANULADO
+                        </span>
+
+                    {% elif despacho.estado == 'ENTREGADO' %}
+
+                        <span class="badge bg-success">
+                            ENTREGADO
+                        </span>
+
+                    {% else %}
+
+                        <span class="badge bg-warning text-dark">
+                            {{ despacho.estado }}
+                        </span>
+
+                    {% endif %}
+
+                </div>
+
+                <div class="col-md-4">
+                    <span class="dato-etiqueta">
+                        Bodeguero responsable
+                    </span>
+
+                    <span class="dato-valor">
+                        {{ despacho.bodeguero.get_full_name|default:despacho.bodeguero.username }}
+                    </span>
+                </div>
+
+                <div class="col-md-4">
+                    <span class="dato-etiqueta">
+                        Perforista
+                    </span>
+
+                    <span class="dato-valor">
+                        {{ orden.perforista.get_full_name|default:orden.perforista.username }}
+                    </span>
+                </div>
+
+                <div class="col-md-4">
+                    <span class="dato-etiqueta">
+                        Lugar de consumo
+                    </span>
+
+                    <span class="dato-valor">
+                        {{ orden.lugar.nombre }}
+                    </span>
+                </div>
+
+                <div class="col-md-4">
+                    <span class="dato-etiqueta">
+                        Estado de la orden
+                    </span>
+
+                    <span class="dato-valor">
+                        {{ orden.estado }}
+                    </span>
+                </div>
+
+                <div class="col-md-4">
+                    <span class="dato-etiqueta">
+                        Stock reintegrado
+                    </span>
+
+                    {% if despacho.stock_reintegrado %}
+                        <span class="badge bg-success">
+                            Sí
+                        </span>
+                    {% else %}
+                        <span class="badge bg-secondary">
+                            No
+                        </span>
+                    {% endif %}
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- ==================================== -->
+    <!-- MOVIMIENTOS DE INVENTARIO -->
+    <!-- ==================================== -->
+
+    <div class="panel">
+
+        <div class="panel-titulo">
+            <i class="bi bi-box-seam me-2"></i>
+            Materiales y lotes del despacho
+        </div>
+
+        <div class="table-responsive">
+
+            <table class="table table-hover tabla-movimientos">
+
+                <thead>
+                    <tr>
+                        <th>Producto</th>
+                        <th>Número de lote</th>
+                        <th class="text-end">Cantidad salida</th>
+                        <th class="text-end">Saldo anterior</th>
+                        <th class="text-end">Saldo posterior</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for movimiento in movimientos %}
+
+                        <tr>
+
+                            <td>
+                                <strong>
+                                    {{ movimiento.insumo.nombre_insumo }}
+                                </strong>
+                            </td>
+
+                            <td>
+
+                                {% if movimiento.lote %}
+
+                                    <span class="badge bg-primary">
+                                        {{ movimiento.lote.numero_lote }}
+                                    </span>
+
+                                {% else %}
+
+                                    <span class="badge bg-danger">
+                                        Sin lote
+                                    </span>
+
+                                {% endif %}
+
+                            </td>
+
+                            <td class="text-end">
+                                {{ movimiento.cantidad|floatformat:2 }}
+                            </td>
+
+                            <td class="text-end">
+                                {{ movimiento.stock_anterior|floatformat:2 }}
+                            </td>
+
+                            <td class="text-end">
+                                {{ movimiento.stock_actual|floatformat:2 }}
+                            </td>
+
+                        </tr>
+
+                    {% empty %}
+
+                        <tr>
+                            <td colspan="5"
+                                class="text-center py-4 text-muted">
+
+                                No existen movimientos de salida
+                                asociados a este despacho.
+
+                            </td>
+                        </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <div class="panel-contenido border-top">
+
+            <small class="text-muted">
+                <i class="bi bi-info-circle me-1"></i>
+                Estos son los movimientos originales
+                del Kardex. Una anulación válida
+                conservará las salidas históricas
+                y registrará entradas de reversión.
+            </small>
+
+        </div>
+
+    </div>
+
+    <!-- ==================================== -->
+    <!-- COMPROBAR SI SE PUEDE ANULAR -->
+    <!-- ==================================== -->
+
+    {% if despacho.estado == 'ANULADO' %}
+
+        <div class="alert alert-secondary">
+
+            <i class="bi bi-check-circle me-2"></i>
+
+            <strong>
+                Este despacho ya fue anulado.
+            </strong>
+
+            <p class="mb-0 mt-2">
+                No se permite realizar una segunda
+                anulación ni duplicar el reintegro.
+            </p>
+
+            {% if despacho.fecha_anulacion %}
+                <p class="mb-0 mt-2">
+                    Fecha:
+                    {{ despacho.fecha_anulacion|date:"d/m/Y H:i" }}
+                </p>
+            {% endif %}
+
+            {% if despacho.motivo_anulacion %}
+                <p class="mb-0 mt-2">
+                    <strong>Justificación registrada:</strong>
+                    {{ despacho.motivo_anulacion|linebreaksbr }}
+                </p>
+            {% endif %}
+
+        </div>
+
+    {% elif tiene_entrega_polvorin %}
+
+        <div class="alert alert-danger">
+
+            <i class="bi bi-exclamation-triangle me-2"></i>
+
+            <strong>
+                Anulación automática bloqueada.
+            </strong>
+
+            <p class="mb-0 mt-2">
+                Este despacho tiene un registro de
+                entrega en el Polvorín.
+                No se permite reintegrar existencias
+                automáticamente.
+            </p>
+
+            <p class="mb-0 mt-2">
+                Se requiere una revisión administrativa
+                y la documentación correspondiente.
+            </p>
+
+        </div>
+
+    {% elif not puede_anular %}
+
+        <div class="alert alert-warning">
+
+            <i class="bi bi-exclamation-triangle me-2"></i>
+
+            Este despacho no cumple las condiciones
+            necesarias para realizar una anulación
+            automática con reintegro.
+
+        </div>
+
+    {% else %}
+
+        <!-- ==================================== -->
+        <!-- FORMULARIO DE ANULACIÓN -->
+        <!-- ==================================== -->
+
+        <div class="panel">
+
+            <div class="panel-titulo">
+                <i class="bi bi-file-earmark-check me-2"></i>
+                Registro de anulación documentada
+            </div>
+
+            <div class="panel-contenido">
+
+                <div class="alert alert-warning">
+
+                    <i class="bi bi-exclamation-triangle me-2"></i>
+
+                    <strong>Advertencia importante</strong>
+
+                    <p class="mb-0 mt-2">
+                        Esta operación anulará el despacho
+                        y reintegrará las cantidades completas
+                        a sus lotes originales.
+                        Solo debe realizarse cuando la
+                        devolución física haya sido verificada
+                        y exista documentación de respaldo.
+                    </p>
+
+                </div>
+
+                <form
+                    method="POST"
+                    action="{% url 'anular_despacho' despacho.id %}"
+                    id="formAnularDespacho"
+                >
+
+                    {% csrf_token %}
+
+                    <!-- MOTIVO -->
+                    <div class="mb-4">
+
+                        <label for="motivo"
+                               class="form-label fw-semibold">
+
+                            Motivo de anulación
+                            <span class="campo-obligatorio">*</span>
+
+                        </label>
+
+                        <textarea
+                            name="motivo"
+                            id="motivo"
+                            class="form-control"
+                            rows="4"
+                            minlength="10"
+                            maxlength="1000"
+                            required
+                            placeholder="Explique el motivo administrativo de la anulación."
+                        >{{ motivo_ingresado }}</textarea>
+
+                        <div class="form-text">
+                            Ingrese una justificación
+                            de 10 a 1000 caracteres.
+                        </div>
+
+                    </div>
+
+                    <!-- REFERENCIA DEL ACTA -->
+                    <div class="mb-4">
+
+                        <label for="referencia_acta"
+                               class="form-label fw-semibold">
+
+                            Referencia del acta de devolución
+                            <span class="campo-obligatorio">*</span>
+
+                        </label>
+
+                        <input
+                            type="text"
+                            name="referencia_acta"
+                            id="referencia_acta"
+                            class="form-control"
+                            minlength="3"
+                            maxlength="120"
+                            required
+                            value="{{ referencia_ingresada }}"
+                            placeholder="Ingrese el número o código del acta"
+                        >
+
+                        <div class="form-text">
+                            Debe corresponder a un acta
+                            existente y verificable.
+                        </div>
+
+                    </div>
+
+                    <!-- CONFIRMACIÓN FÍSICA -->
+                    <div class="confirmacion mb-4">
+
+                        <div class="form-check">
+
+                            <input
+                                type="checkbox"
+                                class="form-check-input"
+                                id="devolucion_fisica_confirmada"
+                                name="devolucion_fisica_confirmada"
+                                value="on"
+                                required
+                            >
+
+                            <label
+                                class="form-check-label fw-semibold"
+                                for="devolucion_fisica_confirmada"
+                            >
+                                Confirmo que se ha verificado
+                                físicamente la devolución completa
+                                de los materiales relacionados
+                                con este despacho y que existe
+                                el acta de respaldo correspondiente.
+                            </label>
+
+                        </div>
+
+                        <small class="text-muted d-block mt-2">
+                            Esta confirmación representa una
+                            declaración administrativa.
+                            No sustituye la revisión física
+                            ni el procedimiento de seguridad.
+                        </small>
+
+                    </div>
+
+                    <!-- RESUMEN DE OPERACIÓN -->
+                    <div class="alert alert-light border">
+
+                        <h6 class="fw-bold">
+                            <i class="bi bi-shield-check me-2"></i>
+                            Resumen de la operación
+                        </h6>
+
+                        <p class="small mb-0">
+                            Se solicitará la anulación del
+                            despacho #{{ despacho.id }}.
+                            El servicio comprobará nuevamente
+                            los lotes, las cantidades,
+                            los movimientos y las restricciones
+                            del Polvorín antes de modificar
+                            cualquier existencia.
+                        </p>
+
+                    </div>
+
+                    <!-- BOTONES -->
+                    <div class="acciones">
+
+                        <a href="{% url 'ordenes' %}"
+                           class="btn btn-outline-secondary">
+
+                            <i class="bi bi-x-circle me-1"></i>
+                            Cancelar
+
+                        </a>
+
+                        <button
+                            type="submit"
+                            class="btn btn-danger"
+                            id="btnConfirmarAnulacion"
+                        >
+
+                            <i class="bi bi-shield-exclamation me-2"></i>
+                            Confirmar anulación
+
+                        </button>
+
+                    </div>
+
+                </form>
+
+            </div>
+
+        </div>
+
+    {% endif %}
+
+</div>
+
+<!-- ==================================== -->
+<!-- CONFIRMACIÓN ADICIONAL -->
+<!-- ==================================== -->
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+
+    const formulario = document.getElementById(
+        'formAnularDespacho'
+    );
+
+    const boton = document.getElementById(
+        'btnConfirmarAnulacion'
+    );
+
+    if (!formulario || !boton) {
+        return;
+    }
+
+    let enviando = false;
+
+    formulario.addEventListener('submit', function (evento) {
+
+        if (!formulario.checkValidity()) {
+            return;
+        }
+
+        if (enviando) {
+            evento.preventDefault();
+            return;
+        }
+
+        const confirmado = window.confirm(
+            '¿Confirma la anulación del despacho? ' +
+            'Esta operación solicitará el reintegro ' +
+            'de las cantidades completas a los lotes originales. ' +
+            'Solo continúe si verificó físicamente la devolución ' +
+            'y dispone del acta correspondiente.'
+        );
+
+        if (!confirmado) {
+            evento.preventDefault();
+            return;
+        }
+
+        enviando = true;
+        boton.disabled = true;
+
+        boton.innerHTML = `
+            <span
+                class="spinner-border spinner-border-sm me-2"
+                role="status"
+                aria-hidden="true">
+            </span>
+            Procesando...
+        `;
+
+    });
+
+});
+</script>
+
+{% endblock %}

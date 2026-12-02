@@ -1,0 +1,617 @@
+
+{% extends 'base.html' %}
+{% load l10n %}
+
+{% block content %}
+
+<style>
+    .lotes-page {
+        --azul: #243b80;
+        --azul-oscuro: #172a61;
+        --fondo: #f5f7fb;
+        --borde: #e4e9f1;
+        --verde: #198754;
+    }
+
+    .lotes-page .page-header {
+        background: linear-gradient(135deg, #243b80, #172a61);
+        color: white;
+        border-radius: 14px;
+        padding: 24px;
+        margin-bottom: 22px;
+    }
+
+    .lotes-page .panel-card {
+        background: #fff;
+        border: 1px solid var(--borde);
+        border-radius: 12px;
+        overflow: hidden;
+        margin-bottom: 20px;
+        box-shadow: 0 3px 12px rgba(0, 0, 0, .04);
+    }
+
+    .lotes-page .panel-title {
+        background: #f3f6fc;
+        color: var(--azul);
+        padding: 15px 20px;
+        border-bottom: 1px solid var(--borde);
+        font-weight: 700;
+    }
+
+    .lotes-page .panel-body {
+        padding: 20px;
+    }
+
+    .lotes-page .info-label {
+        display: block;
+        font-size: 12px;
+        color: #6c757d;
+        margin-bottom: 4px;
+    }
+
+    .lotes-page .info-value {
+        font-weight: 600;
+        color: #27324a;
+        overflow-wrap: anywhere;
+    }
+
+    .lotes-page .material-card {
+        border: 1px solid var(--borde);
+        border-radius: 12px;
+        margin-bottom: 18px;
+        overflow: hidden;
+    }
+
+    .lotes-page .material-header {
+        background: #f8faff;
+        padding: 15px 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        border-bottom: 1px solid var(--borde);
+    }
+
+    .lotes-page .material-name {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--azul);
+    }
+
+    .lotes-page .cantidad-solicitada {
+        color: #243b80;
+        background: #e6ecfa;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .lotes-page .tabla-lotes {
+        margin-bottom: 0;
+        vertical-align: middle;
+    }
+
+    .lotes-page .tabla-lotes thead th {
+        background: #f6f8fc;
+        color: #52617a;
+        font-size: 12px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .lotes-page .cantidad-lote {
+        max-width: 150px;
+        min-width: 105px;
+        text-align: right;
+    }
+
+    .lotes-page .material-footer {
+        padding: 14px 18px;
+        background: #fafbfe;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .lotes-page .estado-cantidad {
+        font-weight: 700;
+        font-size: 14px;
+    }
+
+    .lotes-page .resumen-final {
+        background: #fff;
+        border: 1px solid var(--borde);
+        border-radius: 12px;
+        padding: 20px;
+    }
+
+    .lotes-page .btn-confirmar {
+        background: var(--verde);
+        border-color: var(--verde);
+        color: #fff;
+        font-weight: 700;
+        padding: 12px 24px;
+    }
+
+    .lotes-page .btn-confirmar:hover {
+        background: #146c43;
+        border-color: #146c43;
+        color: #fff;
+    }
+
+    .lotes-page .btn-confirmar:disabled {
+        opacity: .55;
+        cursor: not-allowed;
+    }
+
+    @media (max-width: 576px) {
+        .lotes-page .page-header {
+            padding: 18px;
+        }
+
+        .lotes-page .panel-body {
+            padding: 14px;
+        }
+
+        .lotes-page .material-header {
+            align-items: flex-start;
+        }
+
+        .lotes-page .btn-confirmar,
+        .lotes-page .btn-volver {
+            width: 100%;
+        }
+    }
+</style>
+
+<div class="container-fluid py-4 lotes-page">
+
+    <!-- ENCABEZADO -->
+    <div class="page-header">
+        <div class="d-flex align-items-center gap-3">
+            <i class="bi bi-box-seam fs-1"></i>
+            <div>
+                <h4 class="mb-1">Confirmación de despacho por lotes</h4>
+                <div class="small">
+                    ECUAMINERALES S.A. |
+                    Sistema de Gestión de Explosivos e Inventario
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MENSAJES -->
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show"
+                 role="alert">
+                {{ message }}
+                <button type="button" class="btn-close"
+                        data-bs-dismiss="alert"
+                        aria-label="Cerrar"></button>
+            </div>
+        {% endfor %}
+    {% endif %}
+
+    <!-- INFORMACIÓN DE LA ORDEN -->
+    <div class="panel-card">
+
+        <div class="panel-title">
+            <i class="bi bi-clipboard-check me-2"></i>
+            Información de la orden de tiro
+        </div>
+
+        <div class="panel-body">
+            <div class="row g-3">
+
+                <div class="col-md-3 col-6">
+                    <span class="info-label">Código de orden</span>
+                    <span class="info-value">
+                        {{ orden.codigo_orden }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="info-label">Fecha de orden</span>
+                    <span class="info-value">
+                        {{ orden.fecha_orden|date:"d/m/Y H:i" }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="info-label">Perforista</span>
+                    <span class="info-value">
+                        {{ orden.perforista.get_full_name|default:orden.perforista.username }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="info-label">Lugar de consumo</span>
+                    <span class="info-value">
+                        {{ orden.lugar.nombre }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="info-label">Cantidad de tiros</span>
+                    <span class="info-value">
+                        {{ orden.cantidad_tiros }}
+                    </span>
+                </div>
+
+                <div class="col-md-3 col-6">
+                    <span class="info-label">Estado de la orden</span>
+                    <span class="badge bg-warning text-dark">
+                        {{ orden.estado }}
+                    </span>
+                </div>
+
+                <div class="col-md-6">
+                    <span class="info-label">Bodeguero responsable</span>
+                    <span class="info-value">
+                        {{ request.user.get_full_name|default:request.user.username }}
+                    </span>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- INSTRUCCIONES -->
+    <div class="alert alert-info">
+        <i class="bi bi-info-circle me-2"></i>
+        Seleccione los lotes físicos de cada producto e ingrese las
+        cantidades que entregará. La suma debe coincidir exactamente
+        con la cantidad solicitada en la orden.
+        <strong>El stock se descontará únicamente al confirmar.</strong>
+    </div>
+
+    <!-- FORMULARIO -->
+    <form method="post"
+          action="{% url 'confirmar_despacho_lotes' orden.id %}"
+          id="formConfirmarLotes">
+
+        {% csrf_token %}
+
+        <div class="panel-card">
+
+            <div class="panel-title">
+                <i class="bi bi-upc-scan me-2"></i>
+                Selección de materiales y lotes
+            </div>
+
+            <div class="panel-body">
+
+                {% for fila in filas_materiales %}
+
+                    <div class="material-card"
+                         data-material-id="{{ fila.material.id }}"
+                         data-solicitada="{{ fila.material.cantidad|unlocalize }}">
+
+                        <!-- PRODUCTO -->
+                        <div class="material-header">
+
+                            <div>
+                                <div class="material-name">
+                                    <i class="bi bi-box me-2"></i>
+                                    {{ fila.material.insumo.nombre_insumo }}
+                                </div>
+
+                                <small class="text-muted">
+                                    {{ fila.material.insumo.unidad_medida }}
+                                </small>
+                            </div>
+
+                            <div class="cantidad-solicitada">
+                                Solicitado:
+                                {{ fila.material.cantidad|floatformat:2 }}
+                                {{ fila.material.insumo.unidad_medida }}
+                            </div>
+
+                        </div>
+
+                        <!-- LOTES -->
+                        {% if fila.opciones_lotes %}
+
+                            <div class="table-responsive">
+                                <table class="table tabla-lotes table-hover">
+
+                                    <thead>
+                                        <tr>
+                                            <th>Lote</th>
+                                            <th>Disponible</th>
+                                            <th>Cantidad a despachar</th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody>
+                                        {% for opcion in fila.opciones_lotes %}
+
+                                            <tr>
+                                                <td>
+                                                    <strong>
+                                                        {{ opcion.lote.numero_lote }}
+                                                    </strong>
+                                                    <div class="small text-muted">
+                                                        Lote #{{ opcion.lote.id }}
+                                                    </div>
+                                                </td>
+
+                                                <td>
+                                                    <span class="badge bg-success">
+                                                        {{ opcion.lote.stock_actual|floatformat:2 }}
+                                                    </span>
+                                                    <small class="text-muted">
+                                                        {{ fila.material.insumo.unidad_medida }}
+                                                    </small>
+                                                </td>
+
+                                                <td>
+                                                    <input
+                                                        type="number"
+                                                        name="{{ opcion.nombre_campo }}"
+                                                        class="form-control cantidad-lote"
+                                                        min="0"
+                                                        max="{{ opcion.lote.stock_actual|unlocalize }}"
+                                                        step="0.01"
+                                                        value="{{ opcion.valor }}"
+                                                        placeholder="0.00"
+                                                        aria-label="Cantidad del lote {{ opcion.lote.numero_lote }}"
+                                                    >
+                                                </td>
+                                            </tr>
+
+                                        {% endfor %}
+                                    </tbody>
+
+                                </table>
+                            </div>
+
+                        {% else %}
+
+                            <div class="alert alert-warning m-3">
+                                <i class="bi bi-exclamation-triangle me-2"></i>
+                                Este producto no tiene lotes disponibles
+                                y habilitados para despacho.
+                                Verifique sus existencias y los lotes
+                                provisionales en el inventario.
+                            </div>
+
+                        {% endif %}
+
+                        <!-- TOTAL POR MATERIAL -->
+                        <div class="material-footer">
+
+                            <div>
+                                <span class="text-muted">Total asignado:</span>
+                                <strong class="total-asignado">0.00</strong>
+                                <span>
+                                    {{ fila.material.insumo.unidad_medida }}
+                                </span>
+                            </div>
+
+                            <div class="estado-cantidad text-danger"
+                                 aria-live="polite">
+                                Pendiente de asignación
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                {% empty %}
+
+                    <div class="alert alert-warning">
+                        Esta orden no tiene materiales configurados.
+                    </div>
+
+                {% endfor %}
+
+            </div>
+        </div>
+
+        <!-- RESUMEN -->
+        <div class="resumen-final">
+
+            <div class="row align-items-center g-3">
+
+                <div class="col-md-7">
+                    <h6 class="fw-bold mb-2">
+                        <i class="bi bi-shield-check me-2"></i>
+                        Verificación del despacho
+                    </h6>
+
+                    <p class="text-muted mb-0 small"
+                       id="mensajeResumen"
+                       aria-live="polite">
+                        Complete las cantidades de todos los materiales.
+                    </p>
+                </div>
+
+                <div class="col-md-5">
+                    <div class="d-flex flex-column flex-sm-row gap-2
+                                justify-content-md-end">
+
+                        <a href="{% url 'panel_bodeguero' %}"
+                           class="btn btn-outline-secondary btn-volver">
+                            <i class="bi bi-arrow-left me-1"></i>
+                            Volver
+                        </a>
+
+                        <button type="submit"
+                                class="btn btn-confirmar"
+                                id="btnConfirmar"
+                                disabled>
+                            <i class="bi bi-check-circle me-1"></i>
+                            Confirmar despacho
+                        </button>
+
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+
+    const formulario = document.getElementById('formConfirmarLotes');
+    const materiales = document.querySelectorAll(
+        '.lotes-page .material-card'
+    );
+    const boton = document.getElementById('btnConfirmar');
+    const mensaje = document.getElementById('mensajeResumen');
+
+    let enviando = false;
+
+    function aCentavos(valor) {
+        const numero = Number(valor);
+
+        if (!Number.isFinite(numero)) {
+            return null;
+        }
+
+        return Math.round(numero * 100);
+    }
+
+    function actualizarTotales() {
+
+        let todosValidos = materiales.length > 0;
+
+        materiales.forEach(function (material) {
+
+            const solicitada = aCentavos(
+                material.dataset.solicitada
+            );
+
+            const campos = material.querySelectorAll(
+                '.cantidad-lote'
+            );
+
+            const totalElemento = material.querySelector(
+                '.total-asignado'
+            );
+
+            const estadoElemento = material.querySelector(
+                '.estado-cantidad'
+            );
+
+            let total = 0;
+            let entradasValidas = campos.length > 0;
+
+            campos.forEach(function (campo) {
+
+                const valor = campo.value.trim();
+
+                if (valor === '') {
+                    return;
+                }
+
+                const cantidad = aCentavos(valor);
+                const maximo = aCentavos(campo.max);
+
+                if (
+                    cantidad === null ||
+                    maximo === null ||
+                    !campo.validity.valid ||
+                    cantidad < 0 ||
+                    cantidad > maximo
+                ) {
+                    entradasValidas = false;
+                    return;
+                }
+
+                total += cantidad;
+            });
+
+            totalElemento.textContent = (
+                total / 100
+            ).toFixed(2);
+
+            const correcto = (
+                entradasValidas &&
+                solicitada !== null &&
+                total === solicitada
+            );
+
+            if (correcto) {
+
+                estadoElemento.className =
+                    'estado-cantidad text-success';
+
+                estadoElemento.innerHTML =
+                    '<i class="bi bi-check-circle me-1"></i>' +
+                    'Cantidad correcta';
+
+            } else {
+
+                estadoElemento.className =
+                    'estado-cantidad text-danger';
+
+                estadoElemento.textContent =
+                    'Pendiente o cantidad incorrecta';
+
+                todosValidos = false;
+            }
+
+        });
+
+        boton.disabled = !todosValidos || enviando;
+
+        if (todosValidos) {
+
+            mensaje.textContent =
+                'Todas las cantidades coinciden con la orden. ' +
+                'Puede confirmar el despacho.';
+
+        } else {
+
+            mensaje.textContent =
+                'Verifique las cantidades y las existencias ' +
+                'disponibles de todos los materiales.';
+        }
+
+        return todosValidos;
+    }
+
+    formulario.querySelectorAll(
+        '.cantidad-lote'
+    ).forEach(function (campo) {
+
+        campo.addEventListener(
+            'input',
+            actualizarTotales
+        );
+
+    });
+
+    formulario.addEventListener('submit', function (evento) {
+
+        if (enviando || !actualizarTotales()) {
+            evento.preventDefault();
+            return;
+        }
+
+        enviando = true;
+        boton.disabled = true;
+
+        boton.innerHTML =
+            '<span class="spinner-border spinner-border-sm me-2"></span>' +
+            'Procesando...';
+
+    });
+
+    actualizarTotales();
+
+});
+</script>
+
+{% endblock %}

@@ -175,10 +175,7 @@ class LiquidacionMensual(models.Model):
             f"{self.mes}/{self.anio}"
         )
 
-    ESTADOS = (
-        ('ABIERTA', 'Abierta'),
-        ('CERRADA', 'Cerrada'),
-    )
+   
 
     usuario = models.ForeignKey(
         Usuario,

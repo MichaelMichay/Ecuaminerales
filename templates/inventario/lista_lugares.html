@@ -19,6 +19,7 @@
             <tr>
               <th>Nombre</th>
               <th>Descripción</th>
+              <th>Estado</th>
               <th>Acciones</th>
             </tr>
           </thead>
@@ -27,7 +28,24 @@
             {% for lugar in lugares %}
               <tr>
                 <td>{{ lugar.nombre }}</td>
-                <td>{{ lugar.descripcion }}</td>
+
+<td>{{ lugar.descripcion }}</td>
+
+<td>
+    {% if lugar.estado %}
+        <span class="badge bg-success">
+            <i class="bi bi-check-circle-fill me-1"></i>
+            Habilitado
+        </span>
+    {% else %}
+        <span class="badge bg-danger">
+            <i class="bi bi-x-circle-fill me-1"></i>
+            Deshabilitado
+        </span>
+    {% endif %}
+</td>
+
+<td>
                 <td>
                   <div class="d-flex gap-2">
                     <a href="{% url 'editar_lugar' lugar.id %}" class="btn btn-sm btn-warning" title="Editar"><i class="bi bi-pencil-fill"></i></a>

@@ -17,6 +17,7 @@ urlpatterns = [
     path('sistema/pagina-publica/', include('publico.urls_panel')),
     path('sistema/', include('usuarios.urls')),
     path('guardias/', include('guardias.urls')),
+    path('despacho-rapido/', include('despacho_rapido.urls')),
 
     re_path(
         r'^media/(?P<path>.*)$',

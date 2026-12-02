@@ -18,9 +18,16 @@ urlpatterns = [
     path('kardex/', views.kardex_inventario, name='kardex_inventario'),
     path('kardex/pdf/', views.kardex_pdf, name='kardex_pdf'),
     path('kardex/excel/', views.kardex_excel, name='kardex_excel'),
+    path('insumo/<int:insumo_id>/agregar-stock/',views.agregar_stock,name='agregar_stock'),
+    path('insumo/<int:insumo_id>/editar-precios/',views.editar_precios_insumo,name='editar_precios_insumo'),
     path(
-    'insumo/<int:insumo_id>/agregar-stock/',
-    views.agregar_stock,
-    name='agregar_stock'
+    'codigos-barras/registrar/',
+    views.registrar_codigo_barras,
+    name='registrar_codigo_barras'
+),
+    path(
+    'codigos-barras/etiqueta/<int:registro_id>/',
+    views.imprimir_etiqueta_lote,
+    name='imprimir_etiqueta_lote'
 ),
 ]

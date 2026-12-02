@@ -1,136 +1,310 @@
+
 {% extends 'base.html' %}
 
 {% block content %}
-  <div class="card shadow-sm">
+
+<div class="card shadow-sm">
     <div class="card-body">
-      <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
-        <div>
-          <h3>Historial de Despachos</h3>
-          <p class="text-muted mb-0">Despachos realizados.</p>
+
+        <!-- ENCABEZADO -->
+        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
+
+            <div>
+                <h3>Historial de Despachos</h3>
+                <p class="text-muted mb-0">
+                    Despachos realizados.
+                </p>
+            </div>
+
+            <!-- PANEL REPORTE SEMANAL -->
+            <div class="panel-reporte">
+
+                <div class="panel-reporte-header">
+                    <i class="bi bi-file-earmark-bar-graph"></i>
+                    <span>Reporte semanal</span>
+                </div>
+
+                <div class="panel-reporte-body">
+
+                    <a
+                        href="{% url 'seleccionar_reporte_semanal' %}"
+                        class="btn btn-reporte-pdf w-100"
+                    >
+                        <i class="bi bi-file-earmark-pdf-fill"></i>
+                        Exportar PDF
+                    </a>
+
+                </div>
+
+            </div>
+
         </div>
 
-        <!-- Panel de exportación de reporte semanal -->
-        <div class="panel-reporte">
-          <div class="panel-reporte-header">
-            <i class="bi bi-file-earmark-bar-graph"></i>
-            <span>Reporte semanal</span>
-          </div>
+        <hr>
 
-          <div class="panel-reporte-body">
-            <a href="{% url 'seleccionar_reporte_semanal' %}" class="btn btn-reporte-pdf w-100">
-              <i class="bi bi-file-earmark-pdf-fill"></i>
-              Exportar PDF
-            </a>
-          </div>
+        <!-- FILTROS POR FECHA -->
+        <form
+            method="GET"
+            class="row g-2 mb-4 justify-content-end"
+        >
+
+            <div class="col-md-3">
+
+                <input
+                    type="date"
+                    name="fecha_inicio"
+                    class="form-control"
+                    value="{{ fecha_inicio|default:'' }}"
+                    aria-label="Fecha de inicio"
+                >
+
+            </div>
+
+            <div class="col-md-3">
+
+                <input
+                    type="date"
+                    name="fecha_fin"
+                    class="form-control"
+                    value="{{ fecha_fin|default:'' }}"
+                    aria-label="Fecha de fin"
+                >
+
+            </div>
+
+            <div class="col-md-2">
+
+                <button
+                    type="submit"
+                    class="btn btn-primary w-100"
+                >
+                    <i class="bi bi-funnel me-1"></i>
+                    Filtrar
+                </button>
+
+            </div>
+
+        </form>
+
+        <!-- TABLA DE DESPACHOS -->
+        <div class="table-responsive">
+
+            <table class="table table-hover align-middle">
+
+                <thead>
+                    <tr>
+                        <th>Orden</th>
+                        <th>Nombre</th>
+                        <th>Cantidad de Tiros</th>
+                        <th>Lugar</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for despacho in despachos %}
+
+                        <tr>
+
+                            <!-- ORDEN -->
+                            <td>
+                                <strong>
+                                    {{ despacho.orden_tiro.codigo_orden }}
+                                </strong>
+                            </td>
+
+                            <!-- PERFORISTA -->
+                            <td>
+                                {{ despacho.orden_tiro.perforista.first_name }}
+                                {{ despacho.orden_tiro.perforista.last_name }}
+                            </td>
+
+                            <!-- CANTIDAD DE TIROS -->
+                            <td>
+                                {{ despacho.orden_tiro.cantidad_tiros }}
+                            </td>
+
+                            <!-- LUGAR -->
+                            <td>
+                                {{ despacho.orden_tiro.lugar.nombre }}
+                            </td>
+
+                            <!-- ACCIONES -->
+                            <td>
+
+                                <div class="d-flex align-items-center flex-wrap gap-2">
+
+                                    <!-- DETALLE DEL DESPACHO -->
+                                    <a
+                                        href="{% url 'detalle_despacho' despacho.id %}"
+                                        class="btn btn-sm btn-primary"
+                                        title="Ver detalle del despacho"
+                                    >
+                                        <i class="bi bi-eye me-1"></i>
+                                        Ver detalle
+                                    </a>
+
+                                    <!-- SOLO ADMINISTRADOR -->
+                                    {% if request.user.is_superuser or request.user.rol.nombre_rol == 'Administrador' %}
+
+                                        <!-- DESPACHO QUE PUEDE SOLICITAR ANULACIÓN -->
+                                        {% if despacho.estado == 'ENTREGADO' and not despacho.stock_reintegrado and despacho.orden_tiro.estado == 'DESPACHADA' %}
+
+                                            <a
+                                                href="{% url 'anular_despacho' despacho.id %}"
+                                                class="btn btn-sm btn-outline-danger"
+                                                title="Revisar anulación del despacho"
+                                            >
+                                                <i class="bi bi-shield-exclamation me-1"></i>
+                                                Anular
+                                            </a>
+
+                                        <!-- DESPACHO YA ANULADO -->
+                                        {% elif despacho.estado == 'ANULADO' %}
+
+                                            <a
+                                                href="{% url 'anular_despacho' despacho.id %}"
+                                                class="btn btn-sm btn-outline-secondary"
+                                                title="Consultar anulación registrada"
+                                            >
+                                                <i class="bi bi-check-circle me-1"></i>
+                                                Ver anulación
+                                            </a>
+
+                                        {% endif %}
+
+                                    {% endif %}
+
+                                </div>
+
+                            </td>
+
+                        </tr>
+
+                    {% empty %}
+
+                        <tr>
+                            <td
+                                colspan="5"
+                                class="text-center text-muted py-4"
+                            >
+                                <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+                                No existen despachos registrados.
+                            </td>
+                        </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
         </div>
-      </div>
 
-      <hr />
+        <!-- PAGINACIÓN -->
+        {% include 'paginacion.html' %}
 
-      <form method="GET" class="row mb-4 justify-content-end">
-        <div class="col-md-3">
-          <input type="date" name="fecha_inicio" class="form-control" value="{{ fecha_inicio|default:'' }}" />
-        </div>
-
-        <div class="col-md-3">
-          <input type="date" name="fecha_fin" class="form-control" value="{{ fecha_fin|default:'' }}" />
-        </div>
-
-        <div class="col-md-2">
-          <button type="submit" class="btn btn-primary w-100">Filtrar</button>
-        </div>
-      </form>
-      <div class="table-responsive">
-        <table class="table table-hover">
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Nombre</th>
-              <th>Cantidad de Tiros</th>
-              <th>Lugar</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {% for despacho in despachos %}
-              <tr>
-                <td>{{ despacho.orden_tiro.codigo_orden }}</td>
-                <td>{{ despacho.orden_tiro.perforista.first_name }} {{ despacho.orden_tiro.perforista.last_name }}</td>
-                <td>{{ despacho.orden_tiro.cantidad_tiros }}</td>
-                <td>{{ despacho.orden_tiro.lugar.nombre }}</td>
-                <td>
-                  <a href="{% url 'detalle_despacho' despacho.id %}" class="btn btn-sm btn-primary">Ver detalle</a>
-                </td>
-              </tr>
-            {% empty %}
-              <tr>
-                <td colspan="5" class="text-center text-muted">No existen despachos registrados.</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% include 'paginacion.html' %}
     </div>
-  </div>
+</div>
 
-  <style>
+
+<!-- ESTILOS DEL PANEL DE REPORTES -->
+<style>
+
     .panel-reporte {
-      background: linear-gradient(135deg, #243b80 0%, #3a58b0 100%);
-      border-radius: 14px;
-      padding: 14px 16px;
-      min-width: 320px;
-      box-shadow: 0 6px 18px rgba(36, 59, 128, 0.25);
-    }
-    
-    .panel-reporte-header {
-      color: #ffffff;
-      font-weight: 600;
-      font-size: 0.85rem;
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-bottom: 10px;
-      opacity: 0.9;
-    }
-    
-    .panel-reporte-body {
-      background: #ffffff;
-      border-radius: 10px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    
-    .btn-reporte-pdf {
-      background: linear-gradient(135deg, #dc3545 0%, #b8232f 100%);
-      color: #fff;
-      font-weight: 600;
-      border: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      transition: transform 0.15s ease, box-shadow 0.15s ease;
-    }
-    
-    .btn-reporte-pdf:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 6px 14px rgba(220, 53, 69, 0.35);
-      color: #fff;
-    }
-    
-    .panel-reporte-body .dropdown-toggle::after {
-      margin-left: 4px;
-    }
-  </style>
+        background: linear-gradient(
+            135deg,
+            #243b80 0%,
+            #3a58b0 100%
+        );
 
-  <script>
-    // La selección de productos y fechas se realiza
-    // en la pantalla seleccionar_reporte_semanal.html
-  </script>
+        border-radius: 14px;
+        padding: 14px 16px;
+        min-width: 320px;
+        max-width: 100%;
+
+        box-shadow: 0 6px 18px rgba(
+            36, 59, 128, 0.25
+        );
+    }
+
+    .panel-reporte-header {
+        color: #ffffff;
+        font-weight: 600;
+        font-size: 0.85rem;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        margin-bottom: 10px;
+        opacity: 0.9;
+    }
+
+    .panel-reporte-body {
+        background: #ffffff;
+        border-radius: 10px;
+        padding: 12px;
+
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .btn-reporte-pdf {
+        background: linear-gradient(
+            135deg,
+            #dc3545 0%,
+            #b8232f 100%
+        );
+
+        color: #fff;
+        font-weight: 600;
+        border: none;
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+
+        transition:
+            transform 0.15s ease,
+            box-shadow 0.15s ease;
+    }
+
+    .btn-reporte-pdf:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 14px rgba(
+            220, 53, 69, 0.35
+        );
+        color: #fff;
+    }
+
+    .panel-reporte-body .dropdown-toggle::after {
+        margin-left: 4px;
+    }
+
+    @media (max-width: 576px) {
+
+        .panel-reporte {
+            width: 100%;
+            min-width: 0;
+        }
+
+        .table td .btn {
+            white-space: nowrap;
+        }
+
+    }
+
+</style>
+
+<script>
+    // La selección de productos y fechas
+    // se realiza en seleccionar_reporte_semanal.html.
+</script>
+
 {% endblock %}

@@ -46,8 +46,10 @@ def login_view(request: HttpRequest):
 
             elif user.rol.nombre_rol == 'Polvorinero':
                 return redirect('panel_polvorin')
+            elif user.rol.nombre_rol == 'Trabajador':
+                return redirect('mis_ingresos')
 
-            return redirect('dashboard')
+            return redirect('mis_ingresos')
         else:
 
             messages.error(

@@ -23,9 +23,27 @@ urlpatterns = [
     path('perforista/', views.panel_perforista, name='panel_perforista'),
     path('perforista/mis-ordenes/', views.mis_ordenes_perforista, name='mis_ordenes_perforista'),
     path('editar-materiales/<int:orden_id>/', views.editar_materiales, name='editar_materiales'),
-path(
+    path(
     'despacho/<int:despacho_id>/editar-fecha/',
     views.editar_fecha_despacho_ajax,
     name='editar_fecha_despacho_ajax'
+    ),   
+    path(
+    'bodeguero/orden/<int:orden_id>/confirmar-lotes/',
+    views.confirmar_despacho_lotes,
+    name='confirmar_despacho_lotes'
+    ),
+    
+# ==========================================
+# ANULACIÓN DE DESPACHOS
+# ==========================================
+
+path(
+    'despacho/<int:despacho_id>/anular/',
+    views.anular_despacho,
+    name='anular_despacho'
 ),
+
+
+    
 ]

@@ -2,6 +2,7 @@ from django.db import models
 from django.utils import timezone
 from usuarios.models import Usuario
 from inventario.models import Insumo, LugarConsumo
+from django.conf import settings
 import random
 
 def generar_codigo():
@@ -15,6 +16,7 @@ class OrdenTiro(models.Model):
         ('APROBADA', 'APROBADA'),
         ('RECHAZADA', 'RECHAZADA'),
         ('DESPACHADA', 'DESPACHADA'),
+        ('ANULADA', 'ANULADA'),
     )
 
     codigo_orden = models.CharField(
@@ -76,21 +78,36 @@ class DetalleOrdenTiro(models.Model):
         return f"{self.orden_tiro.codigo_orden}"
 
 
+
 class Despacho(models.Model):
+
+    # ==========================================
+    # ESTADOS DEL DESPACHO
+    # ==========================================
 
     ESTADO_DESPACHO = (
         ('PENDIENTE', 'PENDIENTE'),
         ('ENTREGADO', 'ENTREGADO'),
+        ('ANULADO', 'ANULADO'),
     )
 
-    fecha_despacho = models.DateTimeField(default=timezone.now)
+    # ==========================================
+    # INFORMACIÓN GENERAL
+    # ==========================================
+
+    fecha_despacho = models.DateTimeField(
+        default=timezone.now
+    )
 
     estado = models.CharField(
         max_length=20,
         choices=ESTADO_DESPACHO
     )
 
-    observacion = models.TextField(blank=True, null=True)
+    observacion = models.TextField(
+        blank=True,
+        null=True
+    )
 
     orden_tiro = models.ForeignKey(
         OrdenTiro,
@@ -103,8 +120,39 @@ class Despacho(models.Model):
         related_name='despachos_bodeguero'
     )
 
+    # ==========================================
+    # CONTROL DE ANULACIÓN
+    # ==========================================
+
+    motivo_anulacion = models.TextField(
+        blank=True,
+        default=''
+    )
+
+    fecha_anulacion = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    anulado_por = models.ForeignKey(
+        Usuario,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='despachos_anulados'
+    )
+
+    stock_reintegrado = models.BooleanField(
+        default=False
+    )
+
+    # ==========================================
+    # REPRESENTACIÓN
+    # ==========================================
+
     def __str__(self):
         return f"Despacho {self.id}"
+
 
 
 class DetalleDespacho(models.Model):
@@ -119,10 +167,13 @@ class DetalleDespacho(models.Model):
         on_delete=models.CASCADE
     )
 
-    cantidad = models.IntegerField()
+    cantidad = models.DecimalField(
+        max_digits=12,
+        decimal_places=2
+    )
 
     def __str__(self):
-        return f"{self.despacho.id}"
+        return f"Despacho {self.despacho.id} - {self.insumo.nombre_insumo}"
 
 
 class MaterialOrden(models.Model):

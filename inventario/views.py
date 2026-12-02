@@ -1,12 +1,20 @@
 import csv
 import os
 from datetime import datetime, time
+from decimal import Decimal, InvalidOperation
 
+import uuid
+from reportlab.graphics.barcode import code128, qr
+from reportlab.graphics.shapes import Drawing
+from reportlab.graphics import renderPDF
+from django.urls import reverse
+from reportlab.graphics.barcode import code128
+from reportlab.lib.units import mm
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import models, transaction
+from django.db import models, transaction, DatabaseError
 from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
@@ -20,13 +28,19 @@ from .models import (
     CategoriaInsumo,
     LugarConsumo,
     MovimientoInventario,
+    LoteInsumo,
+    CodigoBarras,
 )
 
 from .forms import (
     InsumoForm,
     CategoriaInsumoForm,
     LugarConsumoForm,
+    PrecioInsumoForm,
+    CodigoBarrasLoteForm,
 )
+
+
 
 from usuarios.decorators import rol_requerido
 from usuarios.models import Usuario
@@ -61,132 +75,258 @@ def lista_insumos(request):
         'page_obj': insumos
     })
 
+
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def crear_insumo(request):
+
     if request.method == 'POST':
+
         form = InsumoForm(request.POST)
 
         if form.is_valid():
-            insumo = form.save()
 
-            Auditoria.objects.create(
-                usuario=request.user,
-                accion='CREACIÓN DE INSUMO',
-                descripcion=f'Se creó el insumo {insumo.nombre_insumo}'
+            # El stock inicial debe ser cero.
+            # Las existencias ingresan por lotes.
+            stock_inicial = form.cleaned_data.get(
+                'stock',
+                Decimal('0.00')
             )
 
-            if insumo.stock <= insumo.stock_minimo:
-                usuarios_notificar = Usuario.objects.filter(
-                    rol__nombre_rol__in=['Administrador', 'Bodeguero']
+            if stock_inicial is None:
+                stock_inicial = Decimal('0.00')
+
+            if stock_inicial != Decimal('0.00'):
+
+                mensaje = (
+                    'El producto debe crearse con stock 0.00. '
+                    'Después registre las existencias mediante '
+                    'una entrada asociada a un lote.'
                 )
 
-                for usuario in usuarios_notificar:
-                    Notificacion.objects.create(
-                        usuario=usuario,
-                        mensaje=f'El insumo {insumo.nombre_insumo} está en stock bajo.'
+                if 'stock' in form.fields:
+                    form.add_error('stock', mensaje)
+                else:
+                    form.add_error(None, mensaje)
+
+            else:
+
+                with transaction.atomic():
+
+                    insumo = form.save(commit=False)
+
+                    # Nunca crear stock sin trazabilidad.
+                    insumo.stock = Decimal('0.00')
+
+                    insumo.save()
+
+                    Auditoria.objects.create(
+                        usuario=request.user,
+                        accion='CREACIÓN DE INSUMO',
+                        descripcion=(
+                            f'Se creó el producto '
+                            f'{insumo.nombre_insumo} '
+                            'con stock inicial de 0.00. '
+                            'Pendiente de registrar lotes.'
+                        )
                     )
 
-            messages.success(request, 'Insumo creado correctamente.')
+                    # Conservar las notificaciones
+                    # de stock mínimo.
+                    if insumo.stock <= insumo.stock_minimo:
 
-            return redirect('inventario')
+                        usuarios_notificar = Usuario.objects.filter(
+                            rol__nombre_rol__in=[
+                                'Administrador',
+                                'Bodeguero'
+                            ],
+                            estado=True
+                        )
 
-        else:
-            messages.error(request, 'No se pudo crear el insumo. Revisa los datos.')
+                        for usuario in usuarios_notificar:
+
+                            Notificacion.objects.create(
+                                usuario=usuario,
+                                mensaje=(
+                                    f'El insumo '
+                                    f'{insumo.nombre_insumo} '
+                                    'está en stock bajo.'
+                                )
+                            )
+
+                messages.success(
+                    request,
+                    f'Producto {insumo.nombre_insumo} '
+                    'creado correctamente con stock 0.00. '
+                    'Registre las existencias mediante lotes.'
+                )
+
+                return redirect('inventario')
+
+        messages.error(
+            request,
+            'No se pudo crear el producto. '
+            'Revise los datos ingresados.'
+        )
 
     else:
+
         form = InsumoForm()
 
-    return render(request, 'inventario/crear_insumo.html', {
-        'form': form
-    })
+    return render(
+        request,
+        'inventario/crear_insumo.html',
+        {
+            'form': form
+        }
+    )
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def editar_insumo(request, id):
 
-    insumo = Insumo.objects.get(id=id)
-
-    stock_anterior = insumo.stock
+    insumo = get_object_or_404(Insumo, pk=id)
 
     if request.method == 'POST':
 
-        form = InsumoForm(request.POST, instance=insumo)
+        form = InsumoForm(
+            request.POST,
+            instance=insumo
+        )
 
         if form.is_valid():
 
             insumo_editado = form.save(commit=False)
 
-            stock_nuevo = insumo_editado.stock
+            # El stock mínimo no puede ser negativo.
+            if insumo_editado.stock_minimo < 0:
 
-            diferencia = stock_nuevo - stock_anterior
-
-            insumo_editado.save()
-
-            if diferencia > 0:
-
-                MovimientoInventario.objects.create(
-                    tipo_movimiento='ENTRADA',
-                    cantidad=diferencia,
-                    stock_anterior=stock_anterior,
-                    stock_actual=stock_nuevo,
-                    observacion='Ajuste manual de inventario: aumento de stock.',
-                    insumo=insumo_editado,
-                    usuario=request.user
+                form.add_error(
+                    'stock_minimo',
+                    'El stock mínimo no puede ser negativo.'
                 )
 
-            elif diferencia < 0:
+            else:
 
-                MovimientoInventario.objects.create(
-                    tipo_movimiento='SALIDA',
-                    cantidad=abs(diferencia),
-                    stock_anterior=stock_anterior,
-                    stock_actual=stock_nuevo,
-                    observacion='Ajuste manual de inventario: disminución de stock.',
-                    insumo=insumo_editado,
-                    usuario=request.user
+                with transaction.atomic():
+
+                    # Actualizar únicamente datos descriptivos.
+                    # No modificar stock ni número de lote.
+                    insumo_editado.save(
+                        update_fields=[
+                            'nombre_insumo',
+                            'tipo_insumo',
+                            'descripcion',
+                            'stock_minimo',
+                            'unidad_medida',
+                            'nivel_peligrosidad',
+                            'categoria',
+                            'estado'
+                        ]
+                    )
+
+                    Auditoria.objects.create(
+                        usuario=request.user,
+                        accion='EDICIÓN DE INSUMO',
+                        descripcion=(
+                            f'Se actualizaron los datos del '
+                            f'insumo {insumo_editado.nombre_insumo}, '
+                            'sin modificar existencias.'
+                        )
+                    )
+
+                messages.success(
+                    request,
+                    'Insumo actualizado correctamente. '
+                    'Las existencias y los lotes '
+                    'se mantuvieron sin cambios.'
                 )
 
-            messages.success(
-                request,
-                'Insumo actualizado correctamente y movimiento registrado en Kardex.'
-            )
+                return redirect('inventario')
 
-            return redirect('inventario')
-
-        else:
-
-            messages.error(
-                request,
-                'No se pudo actualizar el insumo. Revisa los datos.'
-            )
+        messages.error(
+            request,
+            'No se pudo actualizar el insumo. '
+            'Revisa los datos ingresados.'
+        )
 
     else:
 
         form = InsumoForm(instance=insumo)
 
-    return render(request, 'inventario/editar_insumo.html', {
-        'form': form,
-        'insumo': insumo
-    })
+    return render(
+        request,
+        'inventario/editar_insumo.html',
+        {
+            'form': form,
+            'insumo': insumo
+        }
+    )
+
 
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def eliminar_insumo(request, id):
-    insumo = Insumo.objects.get(id=id)
 
-    Auditoria.objects.create(
-        usuario=request.user,
-        accion='ELIMINACIÓN DE INSUMO',
-        descripcion=f'Se eliminó el insumo {insumo.nombre_insumo}'
+    insumo = get_object_or_404(
+        Insumo,
+        pk=id
     )
 
-    insumo.delete()
+    # La desactivación requiere una petición POST.
+    if request.method != 'POST':
 
-    messages.success(request, 'Insumo eliminado correctamente.')
+        messages.warning(
+            request,
+            'Para desactivar un producto debes '
+            'confirmar la operación desde el formulario.'
+        )
+
+        return redirect('inventario')
+
+    with transaction.atomic():
+
+        # Evitar procesar dos veces la desactivación.
+        actualizados = Insumo.objects.filter(
+            pk=id,
+            estado=True
+        ).update(
+            estado=False
+        )
+
+        if actualizados:
+
+            Auditoria.objects.create(
+                usuario=request.user,
+                accion='DESACTIVACIÓN DE INSUMO',
+                descripcion=(
+                    f'Se desactivó el insumo '
+                    f'{insumo.nombre_insumo} '
+                    f'(ID: {insumo.id}). '
+                    'Se conservaron sus existencias, '
+                    'lotes y registros históricos.'
+                )
+            )
+
+    if actualizados:
+
+        messages.success(
+            request,
+            f'El producto {insumo.nombre_insumo} '
+            'fue desactivado correctamente. '
+            'Sus registros históricos se conservaron.'
+        )
+
+    else:
+
+        messages.warning(
+            request,
+            'El producto ya se encontraba desactivado.'
+        )
 
     return redirect('inventario')
+
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
@@ -904,24 +1044,44 @@ def kardex_excel(request):
 
     return response
 
+
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def agregar_stock(request, insumo_id):
 
-    insumo = get_object_or_404(Insumo, id=insumo_id)
-
+    insumo = get_object_or_404(
+     Insumo,
+     id=insumo_id,
+     estado=True
+    )
     if request.method == 'POST':
-
         try:
-            cantidad = int(request.POST.get('cantidad'))
-            fecha = request.POST.get('fecha')
-            observacion = request.POST.get('observacion', '').strip()
+            cantidad = Decimal(
+                request.POST.get('cantidad', '')
+                .strip()
+                .replace(',', '.')
+            )
 
-            if cantidad <= 0:
-                raise ValueError
+            numero_lote = request.POST.get(
+                'numero_lote', ''
+            ).strip()
 
-            if not fecha:
-                raise ValueError
+            fecha = request.POST.get('fecha', '')
+            observacion = request.POST.get(
+                'observacion', ''
+            ).strip()
+
+            if not cantidad.is_finite() or cantidad <= 0:
+                raise ValueError('La cantidad debe ser positiva.')
+
+            if cantidad.as_tuple().exponent < -2:
+                raise ValueError('Solo se permiten dos decimales.')
+
+            if cantidad > Decimal('9999999999.99'):
+                raise ValueError('La cantidad supera el límite permitido.')
+
+            if not numero_lote or len(numero_lote) > 60:
+                raise ValueError('Ingresa un número de lote válido.')
 
             fecha_ingreso = datetime.strptime(
                 fecha, '%Y-%m-%d'
@@ -933,51 +1093,526 @@ def agregar_stock(request, insumo_id):
 
             with transaction.atomic():
 
-                insumo = Insumo.objects.select_for_update().get(
-                    id=insumo_id
+                # Actualización en la base de datos.
+                Insumo.objects.filter(
+                    pk=insumo_id
+                ).update(
+                    stock=models.F('stock') + cantidad
                 )
 
-                stock_anterior = insumo.stock
+                insumo.refresh_from_db()
 
-                stock_nuevo = stock_anterior + cantidad
+                stock_nuevo = insumo.stock
+                stock_anterior = stock_nuevo - cantidad
 
-                # Actualizar stock del producto
-                insumo.stock = stock_nuevo
+                # Buscar el lote exacto.
+                lote = LoteInsumo.objects.filter(
+                    insumo=insumo,
+                    numero_lote=numero_lote
+                ).first()
 
-                insumo.save(update_fields=['stock'])
+                if lote:
 
-                # Registrar movimiento de entrada
+                    if not lote.activo:
+                        raise ValueError(
+                            'El lote seleccionado está inactivo.'
+                        )
+
+                    LoteInsumo.objects.filter(
+                        pk=lote.pk
+                    ).update(
+                        stock_actual=models.F('stock_actual') + cantidad
+                    )
+
+                    lote.refresh_from_db()
+
+                else:
+
+                    lote = LoteInsumo.objects.create(
+                        insumo=insumo,
+                        numero_lote=numero_lote,
+                        stock_inicial=cantidad,
+                        stock_actual=cantidad,
+                        provisional=False,
+                        activo=True,
+                        observacion='Entrada registrada por bodega.'
+                    )
+
+                limite = Decimal('9999999999.99')
+
+                if stock_nuevo > limite or lote.stock_actual > limite:
+                    raise ValueError(
+                        'El stock supera el límite permitido.'
+                    )
+
+                # Verificar que los saldos coincidan.
+                total_lotes = (
+                    LoteInsumo.objects.filter(
+                        insumo=insumo
+                    ).aggregate(
+                        total=models.Sum('stock_actual')
+                    )['total'] or Decimal('0.00')
+                )
+
+                if stock_nuevo != total_lotes:
+                    raise ValueError(
+                        'Diferencia entre stock general y lotes. '
+                        'No se registró la entrada.'
+                    )
+
+                # Registrar movimiento en el Kardex.
                 MovimientoInventario.objects.create(
                     tipo_movimiento='ENTRADA',
                     cantidad=cantidad,
                     stock_anterior=stock_anterior,
                     stock_actual=stock_nuevo,
-                    observacion=observacion,
+                    observacion=(
+                        observacion or
+                        f'Entrada del lote {numero_lote}'
+                    ),
                     fecha_movimiento=fecha_movimiento,
                     insumo=insumo,
+                    lote=lote,
                     usuario=request.user,
                     despacho=None
                 )
 
             messages.success(
                 request,
-                f'Ingreso registrado correctamente. '
-                f'Nuevo stock: {stock_nuevo}.'
+                f'Entrada registrada en el lote {numero_lote}. '
+                f'Nuevo stock general: {stock_nuevo}.'
             )
 
-            return redirect('/inventario/')
-        except (ValueError, TypeError):
+            return redirect('inventario')
+
+        except (ValueError, InvalidOperation, TypeError) as error:
             messages.error(
                 request,
-                'Verifica que la cantidad y la fecha sean válidas.'
+                f'No se pudo registrar la entrada: {error}'
+            )
+
+        except DatabaseError:
+            messages.error(
+                request,
+                'Error de base de datos. '
+                'No se registró la entrada. Intenta nuevamente.'
             )
 
     return render(
-    request,
-    'inventario/agregar_stock.html',
-    {
-        'insumo': insumo,
-        'fecha_actual': timezone.localdate().isoformat(),
-        'url_volver': '/inventario/'
-    }
-)
+        request,
+        'inventario/agregar_stock.html',
+        {
+            'insumo': insumo,
+            'lotes': insumo.lotes.filter(
+                activo=True
+            ).order_by('numero_lote'),
+            'fecha_actual': timezone.localdate().isoformat(),
+            'url_volver': '/inventario/',
+        }
+    )
+    
+# ============================================
+# ADMINISTRACIÓN ECONÓMICA DE INSUMOS
+# ============================================
+
+@login_required
+@rol_requerido(['Administrador'])
+def editar_precios_insumo(request, insumo_id):
+
+    insumo = get_object_or_404(
+        Insumo,
+        pk=insumo_id
+    )
+
+    if request.method == 'POST':
+
+        form = PrecioInsumoForm(
+            request.POST,
+            instance=insumo
+        )
+
+        if form.is_valid():
+
+            try:
+
+                with transaction.atomic():
+
+                    # Obtener los valores actuales.
+                    insumo_actual = (
+                        Insumo.objects
+                        .select_for_update()
+                        .get(pk=insumo_id)
+                    )
+
+                    costo_anterior = (
+                        insumo_actual.costo_adquisicion
+                    )
+
+                    valor_anterior = (
+                        insumo_actual.valor_referencial
+                    )
+
+                    # Obtener los nuevos valores validados.
+                    costo_nuevo = (
+                        form.cleaned_data[
+                            'costo_adquisicion'
+                        ]
+                    )
+
+                    valor_nuevo = (
+                        form.cleaned_data[
+                            'valor_referencial'
+                        ]
+                    )
+
+                    # Actualizar únicamente los precios.
+                    insumo_actual.costo_adquisicion = (
+                        costo_nuevo
+                    )
+
+                    insumo_actual.valor_referencial = (
+                        valor_nuevo
+                    )
+
+                    insumo_actual.save(
+                        update_fields=[
+                            'costo_adquisicion',
+                            'valor_referencial'
+                        ]
+                    )
+
+                    # Registrar auditoría.
+                    Auditoria.objects.create(
+                        usuario=request.user,
+                        accion='ACTUALIZACIÓN DE PRECIOS',
+                        descripcion=(
+                            f'Producto: '
+                            f'{insumo_actual.nombre_insumo}. '
+                            f'Costo anterior: ${costo_anterior}. '
+                            f'Costo nuevo: ${costo_nuevo}. '
+                            f'Valor referencial anterior: '
+                            f'${valor_anterior}. '
+                            f'Valor referencial nuevo: '
+                            f'${valor_nuevo}.'
+                        )
+                    )
+
+                messages.success(
+                    request,
+                    'Los valores económicos del producto '
+                    'se actualizaron correctamente.'
+                )
+
+                return redirect('inventario')
+
+            except DatabaseError:
+
+                messages.error(
+                    request,
+                    'No se pudieron actualizar los precios. '
+                    'No se guardaron los cambios.'
+                )
+
+        else:
+
+            messages.error(
+                request,
+                'Revisa los valores ingresados.'
+            )
+
+    else:
+
+        form = PrecioInsumoForm(
+            instance=insumo
+        )
+
+    return render(
+        request,
+        'inventario/editar_precios_insumo.html',
+        {
+            'form': form,
+            'insumo': insumo
+        }
+    )
+    
+
+
+ 
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
+def registrar_codigo_barras(request):
+
+    if request.method == 'POST':
+        form = CodigoBarrasLoteForm(request.POST)
+
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+
+                    lote = (
+                        LoteInsumo.objects
+                        .select_related('insumo')
+                        .select_for_update()
+                        .get(pk=form.cleaned_data['lote'].pk)
+                    )
+
+                    if not lote.insumo.estado:
+                        raise ValueError('El producto está inactivo.')
+
+                    if (
+                        not lote.activo
+                        or lote.provisional
+                        or lote.stock_actual <= 0
+                    ):
+                        raise ValueError(
+                            'El lote no está habilitado para generar etiquetas.'
+                        )
+
+                    registro = CodigoBarras.objects.filter(
+                        lote=lote,
+                        activo=True
+                    ).first()
+
+                    if registro is None:
+
+                        codigo = 'ECM-' + uuid.uuid4().hex[:16].upper()
+
+                        registro = CodigoBarras.objects.create(
+                            lote=lote,
+                            codigo=codigo,
+                            activo=True
+                        )
+
+                        Auditoria.objects.create(
+                            usuario=request.user,
+                            accion='REGISTRO CÓDIGO DE BARRAS',
+                            descripcion=(
+                                f'Código interno {codigo} generado para '
+                                f'{lote.insumo.nombre_insumo}, '
+                                f'lote {lote.numero_lote}.'
+                            )
+                        )
+
+                        messages.success(
+                            request,
+                            'Etiqueta interna generada correctamente.'
+                        )
+
+                    else:
+                        messages.info(
+                            request,
+                            'Este lote ya tiene una etiqueta. '
+                            'Se utilizará su código existente.'
+                        )
+
+                return redirect(
+                    'imprimir_etiqueta_lote',
+                    registro_id=registro.pk
+                )
+
+            except LoteInsumo.DoesNotExist:
+                messages.error(
+                    request,
+                    'El lote seleccionado no existe.'
+                )
+
+            except ValueError as error:
+                messages.error(request, str(error))
+
+            except DatabaseError:
+                messages.error(
+                    request,
+                    'No fue posible generar la etiqueta. '
+                    'Verifique el registro antes de reintentar.'
+                )
+
+    else:
+        form = CodigoBarrasLoteForm()
+
+    codigos_registrados = (
+        CodigoBarras.objects
+        .filter(activo=True)
+        .select_related('lote__insumo')
+        .order_by('lote__insumo__nombre_insumo')
+    )
+
+    return render(
+        request,
+        'inventario/registrar_codigo_barras.html',
+        {
+            'form': form,
+            'codigos_registrados': codigos_registrados,
+        }
+    )
+    
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
+def imprimir_etiqueta_lote(request, registro_id):
+
+    registro = get_object_or_404(
+        CodigoBarras.objects.select_related('lote__insumo'),
+        pk=registro_id,
+        activo=True
+    )
+
+    lote = registro.lote
+    insumo = lote.insumo
+
+    # Etiqueta de 110 x 75 mm
+    ancho = 110 * mm
+    alto = 75 * mm
+
+    respuesta = HttpResponse(content_type='application/pdf')
+
+    respuesta['Content-Disposition'] = (
+        f'inline; filename="etiqueta_{registro.pk}.pdf"'
+    )
+
+    pdf = canvas.Canvas(
+        respuesta,
+        pagesize=(ancho, alto)
+    )
+
+    pdf.setTitle('Etiqueta interna ECUMINERALES')
+
+    # Encabezado
+    pdf.setFont('Helvetica-Bold', 13)
+
+    pdf.drawCentredString(
+        ancho / 2,
+        alto - 10 * mm,
+        'ECUAMINERALES S.A.'
+    )
+
+    pdf.setFont('Helvetica', 9)
+
+    pdf.drawCentredString(
+        ancho / 2,
+        alto - 16 * mm,
+        'ETIQUETA INTERNA DE INVENTARIO'
+    )
+
+    pdf.line(
+        5 * mm,
+        alto - 19 * mm,
+        ancho - 5 * mm,
+        alto - 19 * mm
+    )
+
+    # Producto
+    pdf.setFont('Helvetica-Bold', 11)
+
+    pdf.drawCentredString(
+        ancho / 2,
+        alto - 26 * mm,
+        str(insumo.nombre_insumo)[:40]
+    )
+
+    # Lote
+    pdf.setFont('Helvetica', 9)
+
+    pdf.drawCentredString(
+        ancho / 2,
+        alto - 32 * mm,
+        f'Lote: {lote.numero_lote}'
+    )
+
+    # --------------------------------
+    # Código de barras Code 128
+    # --------------------------------
+
+    barras = code128.Code128(
+        registro.codigo,
+        barHeight=17 * mm,
+        barWidth=0.28 * mm,
+        humanReadable=False
+    )
+
+    # Área izquierda de la etiqueta
+    ancho_disponible = 66 * mm
+
+    escala_barras = min(
+        1,
+        ancho_disponible / barras.width
+    )
+
+    pdf.saveState()
+
+    pdf.translate(
+        5 * mm,
+        20 * mm
+    )
+
+    pdf.scale(
+        escala_barras,
+        1
+    )
+
+    barras.drawOn(
+        pdf,
+        0,
+        0
+    )
+
+    pdf.restoreState()
+
+    # --------------------------------
+    # Código QR
+    # --------------------------------
+
+    codigo_qr = qr.QrCodeWidget(
+        registro.codigo
+    )
+
+    limites = codigo_qr.getBounds()
+
+    ancho_qr = limites[2] - limites[0]
+    alto_qr = limites[3] - limites[1]
+
+    tamano_qr = 28 * mm
+
+    dibujo_qr = Drawing(
+        tamano_qr,
+        tamano_qr,
+        transform=[
+            tamano_qr / ancho_qr,
+            0,
+            0,
+            tamano_qr / alto_qr,
+            0,
+            0
+        ]
+    )
+
+    dibujo_qr.add(codigo_qr)
+
+    renderPDF.draw(
+        dibujo_qr,
+        pdf,
+        78 * mm,
+        15 * mm
+    )
+
+    # Identificador legible
+    pdf.setFont('Helvetica-Bold', 8)
+
+    pdf.drawString(
+        5 * mm,
+        14 * mm,
+        registro.codigo
+    )
+
+    pdf.setFont('Helvetica', 7)
+
+    pdf.drawCentredString(
+        ancho / 2,
+        5 * mm,
+        'Uso exclusivo para control interno'
+    )
+
+    pdf.showPage()
+    pdf.save()
+
+    return respuesta
+
+    

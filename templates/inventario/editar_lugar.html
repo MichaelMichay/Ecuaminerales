@@ -27,9 +27,44 @@
             </div>
 
             <div class="mb-3">
-                <label class="form-label">Descripción</label>
-                {{ form.descripcion }}
+    <label class="form-label">Descripción</label>
+    {{ form.descripcion }}
+</div>
+
+<div class="card border-primary mb-3">
+    <div class="card-body">
+
+        <h6 class="fw-bold">
+            <i class="bi bi-geo-alt-fill me-1"></i>
+            Estado del lugar de consumo
+        </h6>
+
+        <div class="form-check form-switch">
+
+            {{ form.estado }}
+
+            <label class="form-check-label"
+                   for="{{ form.estado.id_for_label }}">
+                Habilitar este lugar para despachos
+            </label>
+
+        </div>
+
+        <div class="form-text">
+            Los lugares habilitados estarán disponibles
+            en el selector de Despacho Rápido.
+        </div>
+
+        {% for error in form.estado.errors %}
+            <div class="text-danger small">
+                {{ error }}
             </div>
+        {% endfor %}
+
+    </div>
+</div>
+
+<hr>
 
             <hr>
 
