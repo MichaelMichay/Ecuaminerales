@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+{% block content %}
+  <div class="container py-4" style="max-width:800px">
+    <h3>Corregir registro #{{ registro.pk }}</h3><div class="alert alert-warning">Las correcciones quedarán guardadas en el historial. La tarifa se actualizará según la actividad elegida.</div>
+    <form method="post" class="card p-4">
+      {% csrf_token %}{{ form.as_p }}<button class="btn btn-primary">Guardar corrección</button>
+    </form>
+  </div>
+{% endblock %}

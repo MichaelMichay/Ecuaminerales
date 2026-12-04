@@ -46,6 +46,8 @@ def login_view(request: HttpRequest):
 
             elif user.rol.nombre_rol == 'Polvorinero':
                 return redirect('panel_polvorin')
+            elif user.rol.nombre_rol == '   Despachador':
+                return redirect('panel_despachador')
             elif user.rol.nombre_rol == 'Trabajador':
                 return redirect('mis_ingresos')
 
@@ -60,6 +62,7 @@ def login_view(request: HttpRequest):
     return render(request, 'login.html')
 
 @login_required
+@rol_requerido(['Administrador'])
 def dashboard(request: HttpRequest):
 
     total_usuarios = Usuario.objects.count()
@@ -176,6 +179,7 @@ def logout_view(request: HttpRequest):
     return redirect('login')
 
 @login_required
+@rol_requerido(['Administrador'])
 def lista_usuarios(request):
     buscar = request.GET.get('buscar')
 
@@ -471,6 +475,7 @@ def eliminar_usuario(request, id):
 
     return redirect('usuarios')
 @login_required
+@rol_requerido(['Administrador'])
 def lista_roles(request):
     roles = Rol.objects.all().order_by('nombre_rol')
 
@@ -484,6 +489,7 @@ def lista_roles(request):
     })
 
 @login_required
+@rol_requerido(['Administrador'])
 def crear_rol(request):
 
     if request.method == 'POST':
@@ -512,6 +518,7 @@ def crear_rol(request):
 
 
 @login_required
+@rol_requerido(['Administrador'])
 def editar_rol(request, id):
 
     rol = Rol.objects.get(id=id)
@@ -542,6 +549,7 @@ def editar_rol(request, id):
     })
 
 @login_required
+@rol_requerido(['Administrador'])
 def eliminar_rol(request, id):
 
     rol = Rol.objects.get(id=id)

@@ -1,0 +1,2 @@
+{% extends 'base.html' %}
+{% block content %}<div class="container py-4" style="max-width:800px"><h3>Presentar reclamo - {{ mes }}/{{ anio }}</h3><p>Describa la diferencia que encontró. Puede asociar el reclamo a una actividad específica o dejarla en blanco si se refiere al mes completo.</p><form method="post" class="card p-4">{% csrf_token %}<input type="hidden" name="mes" value="{{ mes }}"><input type="hidden" name="anio" value="{{ anio }}">{{ form.as_p }}<button class="btn btn-primary">Enviar reclamo</button></form></div>{% endblock %}

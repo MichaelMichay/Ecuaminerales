@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-4" style="max-width:1180px">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div><h3 class="mb-1">Registro rápido de actividades</h3><p class="text-muted">Una actividad para varios trabajadores. Se guardará un registro individual por cada integrante.</p></div>
+    <div class="d-flex gap-2"><a href="{% url 'guardias_grupos' %}" class="btn btn-outline-secondary">Grupos frecuentes</a><a href="?copiar=ultima" class="btn btn-outline-primary">Copiar última asignación</a><a href="{% url 'guardias_registros' %}" class="btn btn-outline-secondary">Volver</a></div>
+  </div>
+  <form method="post" id="formAsignacion" class="card shadow-sm border-0 rounded-4 p-4">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+    <div class="row g-3 mb-3">
+      <div class="col-md-3"><label class="form-label">Fecha</label>{{ form.fecha }}{{ form.fecha.errors }}</div>
+      <div class="col-md-4"><label class="form-label">Actividad</label>{{ form.tipo_actividad }}{{ form.tipo_actividad.errors }}</div>
+      <div class="col-md-3"><label class="form-label">Lugar</label>{{ form.lugar }}{{ form.lugar.errors }}</div>
+      <div class="col-md-2"><label class="form-label">Cantidad por persona</label>{{ form.cantidad }}{{ form.cantidad.errors }}</div>
+    </div>
+    <div class="row g-3 mb-3">
+      <div class="col-md-5"><label class="form-label">Seleccionar grupo frecuente (opcional)</label><select id="grupo" class="form-select"><option value="">Seleccionar grupo…</option>{% for g in grupos_json %}<option value="{{ g.id }}">{{ g.nombre }}</option>{% endfor %}</select></div>
+      <div class="col-md-4"><label class="form-label">Buscar trabajador</label><input id="buscar" type="search" class="form-control" placeholder="Escriba un nombre"></div>
+      <div class="col-md-3 d-flex gap-2 align-items-end"><button type="button" class="btn btn-outline-primary" id="todos">Seleccionar visibles</button><button type="button" class="btn btn-outline-secondary" id="limpiar">Limpiar</button></div>
+    </div>
+    <div class="border rounded-3 p-3 mb-2" id="zonaSeleccion" aria-label="Trabajadores a asignar">
+      <p class="text-muted mb-2">Marque las personas que realmente participaron. También puede arrastrar sus tarjetas a esta zona desde una computadora.</p>
+      <div id="tarjetas" class="row g-2">
+      {% for trabajador in form.fields.trabajadores.queryset %}
+        <div class="col-6 col-sm-4 col-lg-3 tarjeta" data-nombre="{{ trabajador.get_full_name|default:trabajador.username|lower }}" draggable="true" data-id="{{ trabajador.pk }}">
+          <label class="border rounded-3 px-3 py-2 d-flex align-items-center gap-2 w-100" style="cursor:pointer">
+            <input class="form-check-input integrante" type="checkbox" name="trabajadores" value="{{ trabajador.pk }}" {% if trabajador.pk|stringformat:'s' in selected_ids %}checked{% endif %}>
+            <span>{{ trabajador.get_full_name|default:trabajador.username }}</span>
+          </label>
+        </div>
+      {% endfor %}
+      </div>
+    </div>
+    {{ form.trabajadores.errors }}
+    <div class="form-text mb-3">Puede seleccionar varios trabajadores al mismo tiempo. Los nombres no seleccionados no recibirán la actividad.</div>
+    <div class="mb-3"><label class="form-label">Observación</label>{{ form.observacion }}</div>
+    <div class="form-check mb-3"><input type="checkbox" class="form-check-input" id="repetidos" name="permitir_duplicados" value="si"><label for="repetidos" class="form-check-label">Permitir registros repetidos si se realizaron trabajos adicionales reales el mismo día, en el mismo lugar</label></div>
+    <div class="bg-light rounded-3 p-3 mb-3 row g-2">
+      <div class="col-6 col-lg-3"><div class="small text-muted">Trabajadores</div><strong id="cantidadTrabajadores">0</strong></div>
+      <div class="col-6 col-lg-3"><div class="small text-muted">Tarifa por unidad</div><strong id="tarifa">$0.00</strong></div>
+      <div class="col-6 col-lg-3"><div class="small text-muted">Por trabajador</div><strong id="porTrabajador">$0.00</strong></div>
+      <div class="col-6 col-lg-3"><div class="small text-muted">Total grupo</div><strong id="totalGrupo">$0.00</strong></div>
+    </div>
+    <button class="btn btn-primary btn-lg" type="submit" id="guardar">Guardar actividades para los seleccionados</button>
+  </form>
+</div>
+{{ grupos_json|json_script:'guardias-grupos-data' }}
+{{ tarifas_json|json_script:'guardias-tarifas-data' }}
+<script>
+(function(){
+  const grupos = JSON.parse(document.getElementById('guardias-grupos-data').textContent);
+  const tarifas = JSON.parse(document.getElementById('guardias-tarifas-data').textContent);
+  const checks = [...document.querySelectorAll('.integrante')];
+  const buscar = document.getElementById('buscar');
+  const actividad = document.getElementById('id_tipo_actividad');
+  const cantidad = document.getElementById('id_cantidad');
+  function actualizar(){
+    const n = checks.filter(c => c.checked).length;
+    const precio = Number(tarifas[actividad.value] || 0);
+    const totalPersona = precio * Number(cantidad.value || 0);
+    document.getElementById('cantidadTrabajadores').textContent = n;
+    document.getElementById('tarifa').textContent = '$' + precio.toFixed(2);
+    document.getElementById('porTrabajador').textContent = '$' + totalPersona.toFixed(2);
+    document.getElementById('totalGrupo').textContent = '$' + (n * totalPersona).toFixed(2);
+  }
+  buscar.addEventListener('input', () => {
+    document.querySelectorAll('.tarjeta').forEach(el => {
+      el.style.display = el.dataset.nombre.includes(buscar.value.toLowerCase()) ? '' : 'none';
+    });
+  });
+  document.getElementById('todos').addEventListener('click', () => {
+    document.querySelectorAll('.tarjeta').forEach(el => {if(el.style.display !== 'none') el.querySelector('input').checked = true;}); actualizar();
+  });
+  document.getElementById('limpiar').addEventListener('click', () => {checks.forEach(c => c.checked=false); actualizar();});
+  document.getElementById('grupo').addEventListener('change', e => {
+    const grupo=grupos.find(g => String(g.id)===e.target.value);
+    if(!grupo) return;
+    const ids = new Set(grupo.integrantes.map(String));
+    checks.forEach(c=>c.checked=ids.has(c.value)); actualizar();
+  });
+  document.querySelectorAll('.tarjeta').forEach(el=>el.addEventListener('dragstart', e=>e.dataTransfer.setData('text/plain', el.dataset.id)));
+  const destino=document.getElementById('zonaSeleccion');
+  destino.addEventListener('dragover',e=>e.preventDefault());
+  destino.addEventListener('drop',e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain');const item=checks.find(c=>c.value===id);if(item){item.checked=true;actualizar();}});
+  checks.forEach(c=>c.addEventListener('change', actualizar));
+  actividad.addEventListener('change', actualizar); cantidad.addEventListener('input',actualizar);
+  document.getElementById('formAsignacion').addEventListener('submit',e=>{
+    const n=checks.filter(c=>c.checked).length;
+    if(!n){e.preventDefault();alert('Seleccione por lo menos un trabajador.');return;}
+    if(!confirm('¿Guardar la actividad para '+n+' trabajador(es)? Revise la fecha, cantidad y lugar.'))e.preventDefault();
+  }); actualizar();
+})();
+</script>
+{% endblock %}

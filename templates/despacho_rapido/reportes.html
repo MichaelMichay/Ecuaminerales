@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-4">
+  <h3><i class="bi bi-file-earmark-bar-graph"></i> Reportes de Despacho Rápido</h3>
+  <form method="get" class="row g-2 align-items-end my-3">
+    <div class="col-md-2"><label class="form-label">Período</label><select name="periodo" class="form-select"><option value="dia" {% if periodo == 'dia' %}selected{% endif %}>Diario</option><option value="semana" {% if periodo == 'semana' %}selected{% endif %}>Semanal</option><option value="mes" {% if periodo == 'mes' %}selected{% endif %}>Mensual</option><option value="personalizado" {% if periodo == 'personalizado' %}selected{% endif %}>Personalizado</option></select></div>
+    <div class="col-md-2"><label class="form-label">Fecha de referencia</label><input name="fecha" type="date" value="{{ inicio|date:'Y-m-d' }}" class="form-control"></div>
+    <div class="col-md-2"><label class="form-label">Desde (personalizado)</label><input name="desde" type="date" value="{{ inicio|date:'Y-m-d' }}" class="form-control"></div>
+    <div class="col-md-2"><label class="form-label">Hasta (personalizado)</label><input name="hasta" type="date" value="{{ fin|date:'Y-m-d' }}" class="form-control"></div>
+    <div class="col-md-2"><label class="form-label">Estado</label><select name="estado" class="form-select"><option value="">Todos</option><option value="CONFIRMADO" {% if estado == 'CONFIRMADO' %}selected{% endif %}>Confirmado</option><option value="ANULADO" {% if estado == 'ANULADO' %}selected{% endif %}>Anulado</option></select></div>
+    <div class="col-md-2"><button class="btn btn-primary">Consultar</button></div>
+  </form>
+  <p><strong>Período consultado:</strong> {{ inicio|date:'d/m/Y' }} al {{ fin|date:'d/m/Y' }}</p>
+  <div class="row g-3 mb-3"><div class="col-md-3"><div class="card card-body">Despachos <strong>{{ resumen.cantidad|default:0 }}</strong></div></div><div class="col-md-3"><div class="card card-body">Subtotal <strong>${{ resumen.subtotal|default:0|floatformat:2 }}</strong></div></div><div class="col-md-3"><div class="card card-body">IVA <strong>${{ resumen.iva|default:0|floatformat:2 }}</strong></div></div><div class="col-md-3"><div class="card card-body">Total histórico <strong>${{ resumen.total|default:0|floatformat:2 }}</strong></div></div></div>
+  <a class="btn btn-danger mb-3" href="{% url 'despacho_rapido:reporte_pdf' %}?periodo={{ periodo }}&fecha={{ inicio|date:'Y-m-d' }}&desde={{ inicio|date:'Y-m-d' }}&hasta={{ fin|date:'Y-m-d' }}&estado={{ estado }}">Descargar PDF</a>
+  <h5>Resumen por lugar</h5><div class="table-responsive"><table class="table table-sm table-striped"><thead><tr><th>Lugar</th><th>Despachos</th><th>Total referencial</th></tr></thead><tbody>{% for item in por_lugar %}<tr><td>{{ item.lugar__nombre }}</td><td>{{ item.cantidad }}</td><td>${{ item.total|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="3">Sin registros</td></tr>{% endfor %}</tbody></table></div>
+  <h5>Despachos en el período</h5>{% if limite_vista %}<p class="text-muted">Vista limitada a 200 despachos; el PDF incluye todos los del filtro.</p>{% endif %}<div class="table-responsive"><table class="table table-sm table-striped"><thead><tr><th>Fecha</th><th>Código</th><th>Lugar</th><th>Estado</th><th>Total</th><th></th></tr></thead><tbody>{% for d in despachos %}<tr><td>{{ d.fecha_despacho|date:'d/m/Y H:i' }}</td><td>{{ d.codigo }}</td><td>{{ d.lugar }}</td><td>{{ d.get_estado_display }}</td><td>${{ d.total_referencial|floatformat:2 }}</td><td><a href="{% url 'despacho_rapido:detalle' d.pk %}">Detalle</a></td></tr>{% empty %}<tr><td colspan="6">Sin movimientos</td></tr>{% endfor %}</tbody></table></div>
+  <p class="small text-muted">Los importes se toman de cada despacho confirmado históricamente; este reporte no modifica stock ni movimientos.</p>
+</div>
+{% endblock %}

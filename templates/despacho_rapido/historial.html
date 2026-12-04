@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-4">
+  <h3><i class="bi bi-clock-history"></i> Historial de Despachos Rápidos</h3>
+  <form method="get" class="row g-2 align-items-end my-3">
+    <div class="col-md-2"><label class="form-label">Período</label><select name="periodo" class="form-select"><option value="dia" {% if periodo == 'dia' %}selected{% endif %}>Día</option><option value="semana" {% if periodo == 'semana' %}selected{% endif %}>Semana</option><option value="mes" {% if periodo == 'mes' %}selected{% endif %}>Mes</option><option value="personalizado" {% if periodo == 'personalizado' %}selected{% endif %}>Personalizado</option></select></div>
+    <div class="col-md-2"><label class="form-label">Fecha de referencia</label><input type="date" name="fecha" value="{{ inicio|date:'Y-m-d' }}" class="form-control"></div>
+    <div class="col-md-2"><label class="form-label">Desde (personalizado)</label><input type="date" name="desde" value="{{ inicio|date:'Y-m-d' }}" class="form-control"></div>
+    <div class="col-md-2"><label class="form-label">Hasta (personalizado)</label><input type="date" name="hasta" value="{{ fin|date:'Y-m-d' }}" class="form-control"></div>
+    <div class="col-md-2"><label class="form-label">Código</label><input name="codigo" value="{{ codigo }}" class="form-control" placeholder="DR-..."></div>
+    <div class="col-md-1"><label class="form-label">Estado</label><select name="estado" class="form-select"><option value="">Todos</option><option value="CONFIRMADO" {% if estado == 'CONFIRMADO' %}selected{% endif %}>Confirmado</option><option value="ANULADO" {% if estado == 'ANULADO' %}selected{% endif %}>Anulado</option></select></div>
+    <div class="col-md-1"><button class="btn btn-primary w-100">Filtrar</button></div>
+  </form>
+  <p><strong>Rango:</strong> {{ inicio|date:'d/m/Y' }} – {{ fin|date:'d/m/Y' }} | <strong>Despachos:</strong> {{ resumen.cantidad|default:0 }} | <strong>Total histórico:</strong> ${{ resumen.total|default:0|floatformat:2 }}</p>
+  <div class="table-responsive"><table class="table table-striped table-bordered table-sm align-middle"><thead class="table-dark"><tr><th>Fecha</th><th>Código</th><th>Bodeguero</th><th>Lugar</th><th>Estado</th><th>Total ref.</th><th>Acción</th></tr></thead><tbody>
+    {% for d in pagina %}<tr><td>{{ d.fecha_despacho|date:'d/m/Y H:i' }}</td><td>{{ d.codigo }}</td><td>{{ d.bodeguero.get_full_name|default:d.bodeguero.username }}</td><td>{{ d.lugar }}</td><td>{{ d.get_estado_display }}</td><td>${{ d.total_referencial|floatformat:2 }}</td><td><a class="btn btn-outline-primary btn-sm" href="{% url 'despacho_rapido:detalle' d.pk %}">Ver detalle</a></td></tr>
+    {% empty %}<tr><td colspan="7" class="text-center">No existen despachos para estos filtros.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <nav class="d-flex gap-2 align-items-center">{% if pagina.has_previous %}<a href="?periodo={{ periodo }}&fecha={{ inicio|date:'Y-m-d' }}&desde={{ inicio|date:'Y-m-d' }}&hasta={{ fin|date:'Y-m-d' }}&codigo={{ codigo|urlencode }}&estado={{ estado }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}<span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>{% if pagina.has_next %}<a href="?periodo={{ periodo }}&fecha={{ inicio|date:'Y-m-d' }}&desde={{ inicio|date:'Y-m-d' }}&hasta={{ fin|date:'Y-m-d' }}&codigo={{ codigo|urlencode }}&estado={{ estado }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}</nav>
+</div>
+{% endblock %}

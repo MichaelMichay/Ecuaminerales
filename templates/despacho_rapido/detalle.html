@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-4">
+  <h3>Detalle del Despacho {{ despacho.codigo }}</h3>
+  <p><strong>Fecha:</strong> {{ despacho.fecha_despacho|date:'d/m/Y H:i' }} | <strong>Estado:</strong> {{ despacho.get_estado_display }} | <strong>Bodeguero:</strong> {{ despacho.bodeguero.get_full_name|default:despacho.bodeguero.username }} | <strong>Lugar:</strong> {{ despacho.lugar }}</p>
+  <p><strong>Destinatario:</strong> {{ despacho.destinatario|default:'No especificado' }} | <strong>Observaciones:</strong> {{ despacho.observacion|default:'Sin observaciones' }}</p>
+  <div class="table-responsive"><table class="table table-striped table-bordered"><thead class="table-dark"><tr><th>Producto</th><th>Lote</th><th>Cantidad</th><th>Precio ref. unitario</th><th>Subtotal ref.</th></tr></thead><tbody>{% for item in despacho.detalles.all %}<tr><td>{{ item.insumo.nombre_insumo }}</td><td>{{ item.lote.numero_lote }}</td><td>{{ item.cantidad|floatformat:2 }} {{ item.insumo.unidad_medida }}</td><td>${{ item.valor_referencial_unitario|floatformat:2 }}</td><td>${{ item.subtotal_referencial|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="5">Sin detalles</td></tr>{% endfor %}</tbody></table></div>
+  <div class="text-end"><p>Subtotal: ${{ despacho.subtotal_referencial|floatformat:2 }}</p><p>IVA ({{ despacho.iva_porcentaje }}%): ${{ despacho.iva_valor|floatformat:2 }}</p><h5>Total: ${{ despacho.total_referencial|floatformat:2 }}</h5></div>
+  <a href="{% url 'despacho_rapido:historial' %}" class="btn btn-outline-secondary">Volver al historial</a>
+</div>
+{% endblock %}

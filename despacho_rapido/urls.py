@@ -1,12 +1,31 @@
 from django.urls import path
 from . import views
-
+from . import consultas
 
 app_name = 'despacho_rapido'
 
 
 urlpatterns = [
-
+    path(
+    'historial/',
+    consultas.historial_despachos_rapidos,
+    name='historial'
+),
+path(
+    'historial/<int:pk>/',
+    consultas.detalle_despacho_rapido,
+    name='detalle'
+),
+path(
+    'reportes/',
+    consultas.reportes_despachos_rapidos,
+    name='reportes'
+),
+path(
+    'reportes/pdf/',
+    consultas.reporte_despachos_rapidos_pdf,
+    name='reporte_pdf'
+),
     # Panel principal del Bodeguero.
     path(
         '',

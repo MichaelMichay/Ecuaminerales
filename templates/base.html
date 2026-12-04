@@ -116,30 +116,13 @@
                 <i class="bi bi-truck me-2"></i>
                 Despachos
               </a>
-
+              <a href="{% url 'despacho_rapido:configurar_iva' %}">
+  <i class="bi bi-percent me-2"></i>
+  Configuración IVA - Despacho Rápido
+</a>
               <a href="{% url 'panel_polvorin' %}">
                 <i class="bi bi-shield-lock-fill me-2"></i>
                 Polvorín
-              </a>
-            </div>
-            <!--   =====================================================
-     GESTIÓN DE GUARDIAS
-=====================================================   -->
-
-            <a data-bs-toggle="collapse" href="#menuGuardias" role="button" aria-expanded="false" aria-controls="menuGuardias">
-              <i class="bi bi-cash-coin me-2"></i>
-              GUARDIAS ▾
-            </a>
-
-            <div class="collapse submenu" id="menuGuardias">
-              <a href="{% url 'guardias_actividades' %}">
-                <i class="bi bi-currency-dollar me-2"></i>
-                Actividades y Tarifas
-              </a>
-
-              <a href="{% url 'guardias_registros' %}">
-                <i class="bi bi-clipboard-check me-2"></i>
-                Registro de Actividades
               </a>
             </div>
             <a data-bs-toggle="collapse" href="#menuControl" role="button">
@@ -163,27 +146,78 @@
               </a>
             </div>
           {% endif %}
-          {% if request.user.rol.nombre_rol == 'Bodeguero' %}
-            <a href="{% url 'panel_bodeguero' %}">
-              <i class="bi bi-clipboard-check-fill me-2"></i>
-              PANEL BODEGUERO
-            </a>
+          
+{% if request.user.rol.nombre_rol == 'Bodeguero' %}
+ 
+  <!-- PANEL PRINCIPAL -->
+  <a href="{% url 'panel_bodeguero' %}">
+    <i class="bi bi-clipboard-check-fill me-2"></i>
+    PANEL BODEGUERO
+  </a>
 
-            <a href="{% url 'inventario' %}">
-              <i class="bi bi-box-seam-fill me-2"></i>
-              INVENTARIO
-            </a>
+  <!-- INVENTARIO -->
+  <a href="{% url 'inventario' %}">
+    <i class="bi bi-box-seam-fill me-2"></i>
+    INVENTARIO
+  </a>
 
-            <a href="{% url 'ordenes_bodeguero' %}">
-              <i class="bi bi-file-earmark-text-fill me-2"></i>
-              ÓRDENES PENDIENTES
-            </a>
+  <!-- DESPACHO TRADICIONAL -->
+  <a data-bs-toggle="collapse"
+     href="#menuDespachoTradicional"
+     role="button"
+     aria-expanded="false"
+     aria-controls="menuDespachoTradicional">
 
-            <a href="{% url 'historial_bodeguero' %}">
-              <i class="bi bi-clock-history me-2"></i>
-              HISTORIAL DESPACHOS
-            </a>
-          {% endif %}
+    <i class="bi bi-truck me-2"></i>
+    DESPACHOS TRADICIONALES ▾
+  </a>
+
+  <div class="collapse submenu" id="menuDespachoTradicional">
+
+    <a href="{% url 'ordenes_bodeguero' %}">
+      <i class="bi bi-file-earmark-text-fill me-2"></i>
+      Órdenes pendientes
+    </a>
+
+    <a href="{% url 'historial_bodeguero' %}">
+      <i class="bi bi-clock-history me-2"></i>
+      Historial de despachos
+    </a>
+
+  </div>
+
+  <!-- DESPACHO RÁPIDO -->
+  <a data-bs-toggle="collapse"
+     href="#menuDespachoRapido"
+     role="button"
+     aria-expanded="false"
+     aria-controls="menuDespachoRapido">
+
+    <i class="bi bi-upc-scan me-2"></i>
+    DESPACHO RÁPIDO ▾
+  </a>
+
+  <div class="collapse submenu" id="menuDespachoRapido">
+
+    <a href="{% url 'despacho_rapido:panel' %}">
+      <i class="bi bi-cart-plus-fill me-2"></i>
+      Nuevo despacho rápido
+    </a>
+     <a href="{% url 'despacho_rapido:historial' %}">
+    <i class="bi bi-clock-history me-2"></i>
+    Historial de despachos rápidos
+</a>
+
+<a href="{% url 'despacho_rapido:reportes' %}">
+    <i class="bi bi-file-earmark-bar-graph me-2"></i>
+    Reportes de despachos rápidos
+</a>
+
+  </div>
+
+{% endif %}
+
+
           {% if request.user.rol.nombre_rol == 'Perforista' %}
             <a href="{% url 'panel_perforista' %}">
               <i class="bi bi-speedometer2 me-2"></i>
@@ -213,6 +247,24 @@
             </a>
           {% endif %}
 
+          {% if request.user.rol.nombre_rol == 'Administrador' or request.user.rol.nombre_rol == 'Encargado' %}
+            <!-- Administración de Guardias: Administrador general y Encargado de Mina -->
+            <a data-bs-toggle="collapse" href="#menuGuardias" role="button" aria-expanded="false" aria-controls="menuGuardias">
+              <i class="bi bi-cash-coin me-2"></i>
+              GUARDIAS Y ACTIVIDADES ▾
+            </a>
+            <div class="collapse submenu" id="menuGuardias">
+              <a href="{% url 'guardias_registro_rapido' %}"><i class="bi bi-people-fill me-2"></i> Registro rápido grupal</a>
+              <a href="{% url 'guardias_registros' %}"><i class="bi bi-clipboard-check me-2"></i> Registros diarios</a>
+              <a href="{% url 'registrar_actividad' %}"><i class="bi bi-plus-circle me-2"></i> Registro individual</a>
+              <a href="{% url 'guardias_actividades' %}"><i class="bi bi-currency-dollar me-2"></i> Actividades y tarifas</a>
+              <a href="{% url 'guardias_grupos' %}"><i class="bi bi-diagram-3 me-2"></i> Grupos de trabajo</a>
+              <a href="{% url 'guardias_revision' %}"><i class="bi bi-calendar-check me-2"></i> Revisión quincenal</a>
+              <a href="{% url 'guardias_reclamos_admin' %}"><i class="bi bi-chat-left-text me-2"></i> Reclamos</a>
+              <a href="{% url 'guardias_liquidaciones' %}"><i class="bi bi-receipt me-2"></i> Liquidaciones e informes</a>
+            </div>
+          {% endif %}
+
           <a href="{% url 'mi_perfil' %}">
             <i class="bi bi-person-circle me-2"></i>
             MI PERFIL
@@ -223,7 +275,7 @@
           </a>
           <!-- CERRAR SESIÓN -->
           <div class="logout-btn">
-            <a href="{% url 'publico:inicio' %}">
+            <a href="{% url 'logout' %}">
               <i class="bi bi-box-arrow-right me-2"></i>
               CERRAR SESIÓN
             </a>

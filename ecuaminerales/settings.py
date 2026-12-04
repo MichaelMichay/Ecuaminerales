@@ -25,11 +25,11 @@ DEBUG = False
 ALLOWED_HOSTS = [
     '127.0.0.1',
     'localhost',
-    '192.168.0.110',
+    '192.168.10.55',
 ]
 
 CSRF_TRUSTED_ORIGINS = [
-    'https://192.168.0.110',
+    'https://192.168.10.55',
 ]
 
 SECURE_PROXY_SSL_HEADER = (
