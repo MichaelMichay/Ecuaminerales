@@ -40,7 +40,8 @@ def cargar_config():
 
 def servidor_activo(url):
     try:
-        respuesta = requests.get(f"{url}/sistema/", timeout=3, allow_redirects=False)
+        respuesta = requests.get(
+            f"{url}/sistema/", timeout=3, allow_redirects=False)
         return 200 <= respuesta.status_code < 400
     except requests.RequestException:
         return False
@@ -105,20 +106,19 @@ def main():
         )
         return 1
 
-    
     webview.create_window(
-    "ECUMINERALES S.A.",
-    f"{url.rstrip('/')}/",
-    width=1400,
-    height=900,
-    min_size=(1200, 700),
-)
+        "ECUMINERALES S.A.",
+        f"{url.rstrip('/')}/",
+        width=1400,
+        height=900,
+        min_size=(1200, 700),
+    )
+
     webview.start()
 
-# No terminar el proceso del servidor:
-# puede tener clientes conectados.
+    # No terminar el proceso del servidor:
+    # puede tener clientes conectados.
     return 0
-
 
 
 if __name__ == "__main__":

@@ -4,19 +4,20 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-
     <title>ECUMINERALES</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    {% load static %}
-
     <link rel="icon" type="image/png" href="{% static 'publico/img/favicon.png' %}?v=2" />
+
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet" />
+
     <link rel="stylesheet" href="{% static 'css/estilos.css' %}" />
+
     <link rel="stylesheet" href="{% static 'css/menu_hamburguesa.css' %}" />
+
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
   </head>
 
   <body>
@@ -117,9 +118,9 @@
                 Despachos
               </a>
               <a href="{% url 'despacho_rapido:configurar_iva' %}">
-  <i class="bi bi-percent me-2"></i>
-  Configuración IVA - Despacho Rápido
-</a>
+                <i class="bi bi-percent me-2"></i>
+                Configuración IVA - Despacho Rápido
+              </a>
               <a href="{% url 'panel_polvorin' %}">
                 <i class="bi bi-shield-lock-fill me-2"></i>
                 Polvorín
@@ -146,77 +147,60 @@
               </a>
             </div>
           {% endif %}
-          
-{% if request.user.rol.nombre_rol == 'Bodeguero' %}
- 
-  <!-- PANEL PRINCIPAL -->
-  <a href="{% url 'panel_bodeguero' %}">
-    <i class="bi bi-clipboard-check-fill me-2"></i>
-    PANEL BODEGUERO
-  </a>
 
-  <!-- INVENTARIO -->
-  <a href="{% url 'inventario' %}">
-    <i class="bi bi-box-seam-fill me-2"></i>
-    INVENTARIO
-  </a>
+          {% if request.user.rol.nombre_rol == 'Bodeguero' %}
+            <!-- PANEL PRINCIPAL -->
+            <a href="{% url 'panel_bodeguero' %}">
+              <i class="bi bi-clipboard-check-fill me-2"></i>
+              PANEL BODEGUERO
+            </a>
 
-  <!-- DESPACHO TRADICIONAL -->
-  <a data-bs-toggle="collapse"
-     href="#menuDespachoTradicional"
-     role="button"
-     aria-expanded="false"
-     aria-controls="menuDespachoTradicional">
+            <!-- INVENTARIO -->
+            <a href="{% url 'inventario' %}">
+              <i class="bi bi-box-seam-fill me-2"></i>
+              INVENTARIO
+            </a>
 
-    <i class="bi bi-truck me-2"></i>
-    DESPACHOS TRADICIONALES ▾
-  </a>
+            <!-- DESPACHO TRADICIONAL -->
+            <a data-bs-toggle="collapse" href="#menuDespachoTradicional" role="button" aria-expanded="false" aria-controls="menuDespachoTradicional">
+              <i class="bi bi-truck me-2"></i>
+              DESPACHOS TRADICIONALES ▾
+            </a>
 
-  <div class="collapse submenu" id="menuDespachoTradicional">
+            <div class="collapse submenu" id="menuDespachoTradicional">
+              <a href="{% url 'ordenes_bodeguero' %}">
+                <i class="bi bi-file-earmark-text-fill me-2"></i>
+                Órdenes pendientes
+              </a>
 
-    <a href="{% url 'ordenes_bodeguero' %}">
-      <i class="bi bi-file-earmark-text-fill me-2"></i>
-      Órdenes pendientes
-    </a>
+              <a href="{% url 'historial_bodeguero' %}">
+                <i class="bi bi-clock-history me-2"></i>
+                Historial de despachos
+              </a>
+            </div>
 
-    <a href="{% url 'historial_bodeguero' %}">
-      <i class="bi bi-clock-history me-2"></i>
-      Historial de despachos
-    </a>
+            <!-- DESPACHO RÁPIDO -->
+            <a data-bs-toggle="collapse" href="#menuDespachoRapido" role="button" aria-expanded="false" aria-controls="menuDespachoRapido">
+              <i class="bi bi-upc-scan me-2"></i>
+              DESPACHO RÁPIDO ▾
+            </a>
 
-  </div>
+            <div class="collapse submenu" id="menuDespachoRapido">
+              <a href="{% url 'despacho_rapido:panel' %}">
+                <i class="bi bi-cart-plus-fill me-2"></i>
+                Nuevo despacho rápido
+              </a>
+              <a href="{% url 'despacho_rapido:historial' %}">
+                <i class="bi bi-clock-history me-2"></i>
+                Historial de despachos rápidos
+              </a>
 
-  <!-- DESPACHO RÁPIDO -->
-  <a data-bs-toggle="collapse"
-     href="#menuDespachoRapido"
-     role="button"
-     aria-expanded="false"
-     aria-controls="menuDespachoRapido">
-
-    <i class="bi bi-upc-scan me-2"></i>
-    DESPACHO RÁPIDO ▾
-  </a>
-
-  <div class="collapse submenu" id="menuDespachoRapido">
-
-    <a href="{% url 'despacho_rapido:panel' %}">
-      <i class="bi bi-cart-plus-fill me-2"></i>
-      Nuevo despacho rápido
-    </a>
-     <a href="{% url 'despacho_rapido:historial' %}">
-    <i class="bi bi-clock-history me-2"></i>
-    Historial de despachos rápidos
-</a>
-
-<a href="{% url 'despacho_rapido:reportes' %}">
-    <i class="bi bi-file-earmark-bar-graph me-2"></i>
-    Reportes de despachos rápidos
-</a>
-
-  </div>
-
-{% endif %}
-
+              <a href="{% url 'despacho_rapido:reportes' %}">
+                <i class="bi bi-file-earmark-bar-graph me-2"></i>
+                Reportes de despachos rápidos
+              </a>
+            </div>
+          {% endif %}
 
           {% if request.user.rol.nombre_rol == 'Perforista' %}
             <a href="{% url 'panel_perforista' %}">
@@ -381,7 +365,6 @@
         </section>
       </main>
     </div>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
 
