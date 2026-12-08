@@ -1,3 +1,4 @@
+
 from decimal import Decimal
 
 from django.test import TestCase
@@ -19,7 +20,7 @@ class PruebasCodigosBarras(TestCase):
 
     def setUp(self):
 
-        # Crear roles.
+        # Crear roles de prueba.
         rol_admin, _ = Rol.objects.get_or_create(
             nombre_rol='Administrador'
         )
@@ -60,7 +61,7 @@ class PruebasCodigosBarras(TestCase):
             estado=True
         )
 
-        # Crear categoría.
+        # Crear categoría de prueba.
         self.categoria = CategoriaInsumo.objects.create(
             nombre_categoria='Categoría prueba códigos'
         )
@@ -79,7 +80,7 @@ class PruebasCodigosBarras(TestCase):
             estado=True
         )
 
-        # Primer lote.
+        # Primer lote de prueba.
         self.lote = LoteInsumo.objects.create(
             insumo=self.insumo,
             numero_lote='LOTE-CB-001',
@@ -89,7 +90,7 @@ class PruebasCodigosBarras(TestCase):
             activo=True
         )
 
-        # Segundo lote del mismo producto.
+        # Segundo lote del producto de prueba.
         self.otro_lote = LoteInsumo.objects.create(
             insumo=self.insumo,
             numero_lote='LOTE-CB-002',
@@ -101,17 +102,45 @@ class PruebasCodigosBarras(TestCase):
 
         self.url = reverse('registrar_codigo_barras')
 
-    def registrar(self, usuario, lote=None, codigo='CB-PRUEBA-001'):
+    # ==================================================
+    # MÉTODOS AUXILIARES
+    # ==================================================
+
+    def registrar(self, usuario, lote=None):
+        """Envía únicamente el lote seleccionado."""
 
         self.client.force_login(usuario)
 
         return self.client.post(
             self.url,
             {
-                'lote': lote.pk if lote else self.lote.pk,
-                'codigo': codigo,
+                'lote': lote.pk if lote is not None else self.lote.pk
             }
         )
+
+    def comprobar_redireccion_etiqueta(self, respuesta, registro):
+        """Comprueba la redirección al documento correspondiente."""
+
+        self.assertRedirects(
+            respuesta,
+            reverse(
+                'imprimir_etiqueta_lote',
+                kwargs={'registro_id': registro.pk}
+            ),
+            fetch_redirect_response=False
+        )
+
+    def comprobar_sin_registros(self, cantidad_anterior):
+        """Comprueba que una solicitud rechazada no crea registros."""
+
+        self.assertEqual(
+            CodigoBarras.objects.count(),
+            cantidad_anterior
+        )
+
+    # ==================================================
+    # PRUEBAS DE ACCESO
+    # ==================================================
 
     def test_administrador_puede_abrir_formulario(self):
 
@@ -134,51 +163,57 @@ class PruebasCodigosBarras(TestCase):
 
         self.assertEqual(respuesta.status_code, 200)
 
+    # ==================================================
+    # PRUEBAS DE GENERACIÓN AUTOMÁTICA
+    # ==================================================
+
     def test_administrador_puede_registrar_codigo(self):
 
-        respuesta = self.registrar(
-            self.administrador,
-            codigo='CB-ADMIN-001'
+        respuesta = self.registrar(self.administrador)
+
+        registros = CodigoBarras.objects.filter(
+            lote=self.lote,
+            activo=True
         )
 
-        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(registros.count(), 1)
 
-        self.assertTrue(
-            CodigoBarras.objects.filter(
-                codigo='CB-ADMIN-001',
-                lote=self.lote,
-                activo=True
-            ).exists()
+        registro = registros.get()
+
+        self.assertTrue(registro.codigo)
+
+        self.comprobar_redireccion_etiqueta(
+            respuesta,
+            registro
         )
 
     def test_bodeguero_puede_registrar_sin_modificar_stock(self):
 
         stock_general_anterior = self.insumo.stock
         stock_lote_anterior = self.lote.stock_actual
+        movimientos_anteriores = MovimientoInventario.objects.count()
 
-        movimientos_anteriores = (
-            MovimientoInventario.objects.count()
-        )
-
-        respuesta = self.registrar(
-            self.bodeguero,
-            codigo='CB-BODEGA-001'
-        )
-
-        self.assertEqual(respuesta.status_code, 302)
+        respuesta = self.registrar(self.bodeguero)
 
         self.insumo.refresh_from_db()
         self.lote.refresh_from_db()
 
-        self.assertTrue(
-            CodigoBarras.objects.filter(
-                codigo='CB-BODEGA-001',
-                lote=self.lote,
-                activo=True
-            ).exists()
+        registros = CodigoBarras.objects.filter(
+            lote=self.lote,
+            activo=True
         )
 
-        # El registro no debe modificar existencias.
+        self.assertEqual(registros.count(), 1)
+
+        registro = registros.get()
+
+        self.assertTrue(registro.codigo)
+
+        self.comprobar_redireccion_etiqueta(
+            respuesta,
+            registro
+        )
+
         self.assertEqual(
             self.insumo.stock,
             stock_general_anterior
@@ -194,170 +229,205 @@ class PruebasCodigosBarras(TestCase):
             movimientos_anteriores
         )
 
+    # ==================================================
+    # PRUEBAS DE AUDITORÍA
+    # ==================================================
+
     def test_registro_genera_auditoria(self):
 
-        self.registrar(
-            self.administrador,
-            codigo='CB-AUDITORIA-001'
-        )
+        auditorias_anteriores = Auditoria.objects.filter(
+            usuario=self.administrador,
+            accion='REGISTRO CÓDIGO DE BARRAS'
+        ).count()
 
-        self.assertTrue(
+        respuesta = self.registrar(self.administrador)
+
+        self.assertEqual(respuesta.status_code, 302)
+
+        self.assertEqual(
             Auditoria.objects.filter(
                 usuario=self.administrador,
                 accion='REGISTRO CÓDIGO DE BARRAS'
-            ).exists()
+            ).count(),
+            auditorias_anteriores + 1
         )
 
+    # ==================================================
+    # PRUEBAS DE SEGURIDAD Y PERMISOS
+    # ==================================================
+
     def test_usuario_sin_sesion_no_puede_registrar(self):
+
+        cantidad_anterior = CodigoBarras.objects.count()
 
         respuesta = self.client.post(
             self.url,
             {
-                'lote': self.lote.pk,
-                'codigo': 'CB-SIN-SESION'
+                'lote': self.lote.pk
             }
         )
 
         self.assertIn(respuesta.status_code, [302, 403])
 
-        self.assertFalse(
-            CodigoBarras.objects.filter(
-                codigo='CB-SIN-SESION'
-            ).exists()
-        )
+        self.comprobar_sin_registros(cantidad_anterior)
 
     def test_perforista_no_puede_registrar(self):
 
-        respuesta = self.registrar(
-            self.perforista,
-            codigo='CB-PERFORISTA'
-        )
+        cantidad_anterior = CodigoBarras.objects.count()
+
+        respuesta = self.registrar(self.perforista)
 
         self.assertIn(respuesta.status_code, [302, 403])
 
-        self.assertFalse(
-            CodigoBarras.objects.filter(
-                codigo='CB-PERFORISTA'
-            ).exists()
+        self.comprobar_sin_registros(cantidad_anterior)
+
+    # ==================================================
+    # PRUEBAS DE UNICIDAD E IDEMPOTENCIA
+    # ==================================================
+
+    def test_codigos_generados_son_unicos(self):
+
+        primera_respuesta = self.registrar(
+            self.administrador,
+            lote=self.lote
         )
 
-    def test_rechazar_codigo_duplicado(self):
+        segundo_respuesta = self.registrar(
+            self.administrador,
+            lote=self.otro_lote
+        )
 
-        CodigoBarras.objects.create(
+        self.assertEqual(primera_respuesta.status_code, 302)
+        self.assertEqual(segundo_respuesta.status_code, 302)
+
+        primer_registro = CodigoBarras.objects.get(
             lote=self.lote,
-            codigo='CB-DUPLICADO',
             activo=True
         )
 
-        # Intentar usarlo en otro lote.
-        respuesta = self.registrar(
-            self.bodeguero,
+        segundo_registro = CodigoBarras.objects.get(
             lote=self.otro_lote,
-            codigo='CB-DUPLICADO'
+            activo=True
         )
 
-        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotEqual(
+            primer_registro.codigo,
+            segundo_registro.codigo
+        )
 
         self.assertEqual(
             CodigoBarras.objects.filter(
-                codigo='CB-DUPLICADO'
+                lote__in=[self.lote, self.otro_lote],
+                activo=True
             ).count(),
-            1
+            2
         )
 
-    def test_impedir_dos_codigos_activos_en_mismo_lote(self):
+    def test_reutilizar_codigo_existente_del_mismo_lote(self):
 
-        CodigoBarras.objects.create(
+        registro_original = CodigoBarras.objects.create(
             lote=self.lote,
             codigo='CB-PRIMERO',
             activo=True
         )
 
-        respuesta = self.registrar(
-            self.administrador,
-            codigo='CB-SEGUNDO'
+        cantidad_anterior = CodigoBarras.objects.count()
+
+        auditorias_anteriores = Auditoria.objects.filter(
+            accion='REGISTRO CÓDIGO DE BARRAS'
+        ).count()
+
+        respuesta = self.registrar(self.administrador)
+
+        self.comprobar_redireccion_etiqueta(
+            respuesta,
+            registro_original
         )
 
-        self.assertEqual(respuesta.status_code, 200)
+        registro_original.refresh_from_db()
 
-        self.assertFalse(
+        self.assertEqual(
+            registro_original.codigo,
+            'CB-PRIMERO'
+        )
+
+        self.assertTrue(registro_original.activo)
+
+        self.assertEqual(
             CodigoBarras.objects.filter(
-                codigo='CB-SEGUNDO'
-            ).exists()
+                lote=self.lote,
+                activo=True
+            ).count(),
+            1
         )
+
+        self.assertEqual(
+            CodigoBarras.objects.count(),
+            cantidad_anterior
+        )
+
+        self.assertEqual(
+            Auditoria.objects.filter(
+                accion='REGISTRO CÓDIGO DE BARRAS'
+            ).count(),
+            auditorias_anteriores
+        )
+
+    # ==================================================
+    # PRUEBAS DE VALIDACIÓN
+    # ==================================================
 
     def test_impedir_producto_inactivo(self):
 
         self.insumo.estado = False
         self.insumo.save(update_fields=['estado'])
 
-        respuesta = self.registrar(
-            self.bodeguero,
-            codigo='CB-PRODUCTO-INACTIVO'
-        )
+        cantidad_anterior = CodigoBarras.objects.count()
+
+        respuesta = self.registrar(self.bodeguero)
 
         self.assertEqual(respuesta.status_code, 200)
 
-        self.assertFalse(
-            CodigoBarras.objects.filter(
-                codigo='CB-PRODUCTO-INACTIVO'
-            ).exists()
-        )
+        self.comprobar_sin_registros(cantidad_anterior)
 
     def test_impedir_lote_inactivo(self):
 
         self.lote.activo = False
         self.lote.save(update_fields=['activo'])
 
-        respuesta = self.registrar(
-            self.bodeguero,
-            codigo='CB-LOTE-INACTIVO'
-        )
+        cantidad_anterior = CodigoBarras.objects.count()
+
+        respuesta = self.registrar(self.bodeguero)
 
         self.assertEqual(respuesta.status_code, 200)
 
-        self.assertFalse(
-            CodigoBarras.objects.filter(
-                codigo='CB-LOTE-INACTIVO'
-            ).exists()
-        )
+        self.comprobar_sin_registros(cantidad_anterior)
 
     def test_impedir_lote_provisional(self):
 
         self.lote.provisional = True
         self.lote.save(update_fields=['provisional'])
 
-        respuesta = self.registrar(
-            self.administrador,
-            codigo='CB-PROVISIONAL'
-        )
+        cantidad_anterior = CodigoBarras.objects.count()
+
+        respuesta = self.registrar(self.administrador)
 
         self.assertEqual(respuesta.status_code, 200)
 
-        self.assertFalse(
-            CodigoBarras.objects.filter(
-                codigo='CB-PROVISIONAL'
-            ).exists()
-        )
+        self.comprobar_sin_registros(cantidad_anterior)
 
     def test_impedir_lote_sin_stock(self):
 
         self.lote.stock_actual = Decimal('0.00')
         self.lote.save(update_fields=['stock_actual'])
 
-        # Mantener los saldos de prueba consistentes.
         self.insumo.stock = Decimal('4.00')
         self.insumo.save(update_fields=['stock'])
 
-        respuesta = self.registrar(
-            self.bodeguero,
-            codigo='CB-SIN-STOCK'
-        )
+        cantidad_anterior = CodigoBarras.objects.count()
+
+        respuesta = self.registrar(self.bodeguero)
 
         self.assertEqual(respuesta.status_code, 200)
 
-        self.assertFalse(
-            CodigoBarras.objects.filter(
-                codigo='CB-SIN-STOCK'
-            ).exists()
-        )
+        self.comprobar_sin_registros(cantidad_anterior)
