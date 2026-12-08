@@ -9,7 +9,11 @@ import requests
 import qrcode
 from PIL import Image, ImageTk
 
-CONFIG = "launcher_config.json"
+# Configuración junto al launcher y los ejecutables, no en el directorio actual.
+CARPETA_APP = os.path.dirname(
+    os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__)
+)
+CONFIG = os.path.join(CARPETA_APP, "launcher_config.json")
 
 # URLs del sistema tras aplicar el modo público
 RUTA_PUBLICA   = "/"          # página pública (raíz)
@@ -36,7 +40,7 @@ def cargar_config():
         try:
             with open(CONFIG, "r", encoding="utf-8") as f:
                 return json.load(f)
-        except (json.JSONDecodeError, KeyError):
+        except (json.JSONDecodeError, KeyError, OSError, TypeError):
             pass
     return {"ip": obtener_ip_local(), "puerto": 8000}
 
@@ -67,13 +71,16 @@ def guardar():
     if ip is None:
         return False
 
-    datos = {
+    # Mantener la versión y demás propiedades existentes.
+    # No reescribir permanentemente la versión a "1.0.0" en cada apertura.
+    datos = dict(config)
+    datos.update({
         "ip": ip,
         "puerto": puerto,
         "recordar": True,
         "nombre_empresa": "ECUAMINERALES S.A.",
-        "version": "1.0.0"
-    }
+        "version": config.get("version", "1.0.0"),
+    })
 
     try:
         with open(CONFIG, "w", encoding="utf-8") as f:
@@ -100,9 +107,11 @@ def probar():
 
     try:
         respuesta = requests.get(url, timeout=3)
+        correcto = 200 <= respuesta.status_code < 400
         lbl_estado.config(
-            text=f"✔ Servidor activo  (HTTP {respuesta.status_code})",
-            fg="green"
+            text=(f"✔ Servidor activo (HTTP {respuesta.status_code})" if correcto
+                  else f"✘ Servidor respondió con error HTTP {respuesta.status_code}"),
+            fg=("green" if correcto else "red")
         )
     except requests.exceptions.ConnectionError:
         lbl_estado.config(text="✘ No se pudo conectar al servidor", fg="red")
@@ -119,10 +128,7 @@ def abrir():
     if not guardar():
         return
 
-    ruta_desktop = os.path.join(
-        os.path.dirname(sys.executable),
-        "ECUMINERALES_DESKTOP.exe"
-    )
+    ruta_desktop = os.path.join(CARPETA_APP, "ECUMINERALES_DESKTOP.exe")
 
     if not os.path.exists(ruta_desktop):
         messagebox.showerror(
