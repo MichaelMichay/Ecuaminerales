@@ -73,6 +73,7 @@ class GrupoTrabajoForm(forms.ModelForm):
 
 
 
+
 class ReclamoForm(forms.ModelForm):
 
     class Meta:
@@ -126,48 +127,3 @@ class ReclamoForm(forms.ModelForm):
             .select_related('tipo_actividad', 'lugar')
             .order_by('-fecha', '-id')
         )
-
-   
-        model = RegistroActividad
-
-        fields = [
-            'usuario',
-            'tipo_actividad',
-            'lugar',
-            'fecha',
-            'cantidad',
-            'observacion',
-        ]
-
-        widgets = {
-            'usuario': forms.Select(attrs={
-                'class': 'form-select'
-            }),
-
-            'tipo_actividad': forms.Select(attrs={
-                'class': 'form-select'
-            }),
-
-            'lugar': forms.Select(attrs={
-                'class': 'form-select'
-            }),
-
-            'fecha': forms.DateInput(
-                attrs={
-                    'class': 'form-control',
-                    'type': 'date'
-                }
-            ),
-
-            'cantidad': forms.NumberInput(attrs={
-                'class': 'form-control',
-                'step': '0.01',
-                'min': '0.01'
-            }),
-
-            'observacion': forms.Textarea(attrs={
-                'class': 'form-control',
-                'rows': 3,
-                'placeholder': 'Observación'
-            }),
-        }

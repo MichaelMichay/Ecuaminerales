@@ -1,7 +1,6 @@
 """
 Django settings for ecuaminerales project.
 """
-import os
 import sys
 from pathlib import Path
 
