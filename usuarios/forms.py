@@ -172,6 +172,8 @@ class UsuarioEditarForm(forms.ModelForm):
             )
 
         return telefono
+
+
 class PerfilUsuarioForm(forms.ModelForm):
 
     nueva_password = forms.CharField(
@@ -188,33 +190,19 @@ class PerfilUsuarioForm(forms.ModelForm):
         model = Usuario
 
         fields = [
-            'username',
             'email',
             'telefono',
         ]
 
         widgets = {
-            'username': forms.TextInput(attrs={'class': 'form-control'}),
-            'email': forms.EmailInput(attrs={'class': 'form-control'}),
-            'telefono': forms.TextInput(attrs={'class': 'form-control'}),
+            'email': forms.EmailInput(attrs={
+                'class': 'form-control'
+            }),
+
+            'telefono': forms.TextInput(attrs={
+                'class': 'form-control'
+            }),
         }
-
-    def clean_username(self):
-
-        username = self.cleaned_data['username']
-
-        existe = Usuario.objects.filter(
-            username=username
-        ).exclude(
-            pk=self.instance.pk
-        ).exists()
-
-        if existe:
-            raise ValidationError(
-                'Este nombre de usuario ya existe.'
-            )
-
-        return username
 
     def clean_telefono(self):
 
@@ -237,6 +225,7 @@ class PerfilUsuarioForm(forms.ModelForm):
             )
 
         return password
+
 class CambiarPasswordForm(forms.Form):
 
     password = forms.CharField(

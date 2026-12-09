@@ -1,24 +1,34 @@
-from django.shortcuts import render, redirect
-from django.contrib.auth import authenticate, login, logout
-from django.contrib.auth.decorators import login_required
+
+
 from django.contrib import messages
-from django.http import HttpRequest
+from django.contrib.auth import (
+    authenticate,
+    login,
+    logout,
+    update_session_auth_hash,
+)
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.db import models
-from usuarios.models import Usuario
+from django.http import HttpRequest
+from django.shortcuts import render, redirect
+
 from inventario.models import Insumo
 from despachos.models import OrdenTiro, Despacho
-from reportes.models import Notificacion
-from .forms import UsuarioForm, RolForm, UsuarioEditarForm, PerfilUsuarioForm
-from .models import Rol
-from django.core.paginator import Paginator
-from django.contrib import messages
+from reportes.models import Auditoria, Notificacion
+
+from .models import Usuario, Rol
 from .decorators import rol_requerido
-from reportes.models import Auditoria
-from django import forms
-from django.core.exceptions import ValidationError
-import re
-from .forms import UsuarioForm, RolForm, UsuarioEditarForm, PerfilUsuarioForm, CambiarPasswordForm
-from django.contrib.auth import update_session_auth_hash
+from .forms import (
+    UsuarioForm,
+    RolForm,
+    UsuarioEditarForm,
+    PerfilUsuarioForm,
+    CambiarPasswordForm,
+)
+
+
+
 def login_view(request: HttpRequest):
 
     if request.method == 'POST':
@@ -583,50 +593,7 @@ def marcar_notificacion_leida(request, id):
 
 
 
-class PerfilUsuarioForm(forms.ModelForm):
 
-    nueva_password = forms.CharField(
-        required=False,
-        widget=forms.PasswordInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Opcional'
-        }),
-        label='Nueva contraseña'
-    )
-
-    class Meta:
-        model = Usuario
-
-        fields = [
-            'email',
-            'telefono',
-        ]
-
-        widgets = {
-            'email': forms.EmailInput(attrs={'class': 'form-control'}),
-            'telefono': forms.TextInput(attrs={'class': 'form-control'}),
-        }
-
-    def clean_telefono(self):
-        telefono = self.cleaned_data['telefono']
-
-        if not re.match(r'^09\d{8}$', telefono):
-            raise ValidationError(
-                'El número debe iniciar con 09 y tener 10 dígitos.'
-            )
-
-        return telefono
-
-    def clean_nueva_password(self):
-        password = self.cleaned_data.get('nueva_password')
-
-        if password and len(password) < 8:
-            raise ValidationError(
-                'La contraseña debe tener mínimo 8 caracteres.'
-            )
-
-        return password
-    
 @login_required
 @rol_requerido(['Administrador'])
 def restablecer_password_usuario(request, id):
