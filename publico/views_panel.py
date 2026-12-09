@@ -17,10 +17,10 @@ from usuarios.decorators import rol_requerido
 
 from .forms import AjusteCategoriaForm, ComunicadoForm
 from .models import AjusteCategoria, Comunicado
-from inventario.models import CategoriaInsumo, Insumo
+from inventario.models import Insumo
 from .views import servir_pdf
-from .forms import AjusteCategoriaForm, ComunicadoForm, DocumentoForm, ImagenInsumoForm
-from .models import AjusteCategoria, Comunicado,Documento, ImagenInsumo
+from .forms import DocumentoForm, ImagenInsumoForm
+from .models import Documento, ImagenInsumo
 
 def solo_admin(vista):
     return login_required(rol_requerido(['Administrador'])(vista))

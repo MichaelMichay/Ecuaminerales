@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from publico.models import Categoria, Comunicado, Producto
+from publico.models import Categoria, Producto
 
 CATEGORIAS = [
     ('Cales y carbonatos', '#28307C'),

@@ -5,8 +5,6 @@ from django.http import HttpResponse
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import letter
 from .models import Auditoria
-import csv
-from datetime import timedelta
 from reportlab.lib import colors
 from django.conf import settings
 from datetime import datetime
