@@ -29,7 +29,7 @@
         <div class="col-6 col-sm-4 col-lg-3 tarjeta" data-nombre="{{ trabajador|nombre_trabajador|lower }}" draggable="true" data-id="{{ trabajador.pk }}">
           <label class="border rounded-3 px-3 py-2 d-flex align-items-center gap-2 w-100 guardias-tarjeta {% cycle 'guardias-tono-a' 'guardias-tono-b' %}" style="cursor:pointer">
             <input class="form-check-input integrante" type="checkbox" name="trabajadores" value="{{ trabajador.pk }}" {% if trabajador.pk|stringformat:'s' in selected_ids %}checked{% endif %}>
-            <span>{{ trabajador|nombre_trabajador }}</span>
+            <span>{{ trabajador|nombre_trabajador }}<small class="d-block text-danger fw-semibold asistencia-motivo" hidden></small></span>
           </label>
         </div>
       {% endfor %}
@@ -76,19 +76,22 @@
     });
   });
   document.getElementById('todos').addEventListener('click', () => {
-    document.querySelectorAll('.tarjeta').forEach(el => {if(el.style.display !== 'none') el.querySelector('input').checked = true;}); actualizar();
+    document.querySelectorAll('.tarjeta').forEach(el => {if(el.style.display !== 'none' && !el.querySelector('input').disabled) el.querySelector('input').checked = true;}); actualizar();
   });
   document.getElementById('limpiar').addEventListener('click', () => {checks.forEach(c => c.checked=false); actualizar();});
   document.getElementById('grupo').addEventListener('change', e => {
     const grupo=grupos.find(g => String(g.id)===e.target.value);
     if(!grupo) return;
     const ids = new Set(grupo.integrantes.map(String));
-    checks.forEach(c=>c.checked=ids.has(c.value)); actualizar();
+    const omitidos = checks.filter(c => ids.has(c.value) && c.disabled);
+    checks.forEach(c=>c.checked=ids.has(c.value) && !c.disabled); actualizar();
+    if(omitidos.length) alert('Grupo: se excluyeron '+omitidos.length+' trabajador(es) incompatibles. Revise la selección.');
   });
   document.querySelectorAll('.tarjeta').forEach(el=>el.addEventListener('dragstart', e=>e.dataTransfer.setData('text/plain', el.dataset.id)));
   const destino=document.getElementById('zonaSeleccion');
   destino.addEventListener('dragover',e=>e.preventDefault());
-  destino.addEventListener('drop',e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain');const item=checks.find(c=>c.value===id);if(item){item.checked=true;actualizar();}});
+  destino.addEventListener('drop',e=>{e.preventDefault();const id=e.dataTransfer.getData('text/plain');const item=checks.find(c=>c.value===id);if(item && !item.disabled){item.checked=true;actualizar();}});
+  document.getElementById('formAsignacion').addEventListener('asistencia:actualizada', actualizar);
   checks.forEach(c=>c.addEventListener('change', actualizar));
   actividad.addEventListener('change', actualizar); cantidad.addEventListener('input',actualizar);
   document.getElementById('formAsignacion').addEventListener('submit',e=>{
@@ -98,4 +101,5 @@
   }); actualizar();
 })();
 </script>
+{% include "guardias/_disponibilidad_asistencia.html" %}
 {% endblock %}

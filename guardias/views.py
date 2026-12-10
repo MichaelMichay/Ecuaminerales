@@ -10,11 +10,12 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Count, Sum
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
 
 from .forms import (
     AsignacionRapidaForm, GrupoTrabajoForm, ReclamoForm,
@@ -116,8 +117,8 @@ def editar_actividad(request, id):
     return render(request, 'guardias/editar_actividad.html', {'form': form, 'actividad': actividad})
 
 
-def conflictos_asistencia(usuarios_ids, fecha, actividad, excluir_id=None):
-    """FALTA representa ausencia durante toda la fecha; no depende del lugar."""
+def motivos_asistencia(usuarios_ids, fecha, actividad, excluir_id=None):
+    """Una sola regla de incompatibilidad para formularios y consulta visual."""
     registros = RegistroActividad.objects.filter(
         usuario_id__in=usuarios_ids, fecha=fecha,
         estado__in=['PENDIENTE', 'CONFIRMADA', 'IMPUGNADA'],
@@ -125,10 +126,46 @@ def conflictos_asistencia(usuarios_ids, fecha, actividad, excluir_id=None):
     if excluir_id is not None:
         registros = registros.exclude(pk=excluir_id)
     falta = actividad.nombre.strip().casefold() == 'falta'
-    return {
-        r.usuario_id for r in registros
-        if falta or r.tipo_actividad.nombre.strip().casefold() == 'falta'
-    }
+    motivos = {}
+    for registro in registros:
+        if registro.tipo_actividad.nombre.strip().casefold() == 'falta':
+            motivos[registro.usuario_id] = 'FALTA REGISTRADA'
+        elif falta:
+            motivos.setdefault(registro.usuario_id, 'ACTIVIDAD REGISTRADA')
+    return motivos
+
+
+def conflictos_asistencia(usuarios_ids, fecha, actividad, excluir_id=None):
+    return set(motivos_asistencia(usuarios_ids, fecha, actividad, excluir_id))
+
+
+@registrador
+@require_GET
+@never_cache
+def disponibilidad_asistencia(request):
+    def entero(valor):
+        numero = int(valor)
+        if not 1 <= numero <= 9223372036854775807:
+            raise ValueError
+        return numero
+
+    try:
+        fecha = date.fromisoformat(request.GET.get('fecha', ''))
+        actividad_id = entero(request.GET.get('actividad', ''))
+        excluir = request.GET.get('excluir', '')
+        excluir_id = entero(excluir) if excluir else None
+    except (TypeError, ValueError):
+        return JsonResponse({'error': 'Fecha o actividad no valida.'}, status=400)
+    actividad = get_object_or_404(TipoActividad, pk=actividad_id, activo=True)
+    if excluir_id is not None:
+        if not es_responsable(request.user):
+            raise PermissionDenied('No dispone de permisos para corregir registros.')
+        registro = get_object_or_404(RegistroActividad.objects.exclude(estado='ANULADA'), pk=excluir_id)
+        if liquidacion_existente(registro.usuario_id, registro.fecha):
+            raise PermissionDenied('El registro pertenece a un periodo liquidado.')
+    usuarios_ids = Usuario.objects.filter(is_active=True).values_list('pk', flat=True)
+    motivos = motivos_asistencia(usuarios_ids, fecha, actividad, excluir_id)
+    return JsonResponse({'incompatibles': motivos})
 
 
 @responsable

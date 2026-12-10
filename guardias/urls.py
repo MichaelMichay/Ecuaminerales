@@ -6,6 +6,7 @@ urlpatterns = [
     path('actividades/nueva/', views.crear_actividad, name='crear_actividad'),
     path('actividades/editar/<int:id>/', views.editar_actividad, name='editar_actividad'),
     path('registros/', views.lista_registros, name='guardias_registros'),
+    path('registros/disponibilidad/', views.disponibilidad_asistencia, name='guardias_disponibilidad'),
     path('registros/nuevo/', views.registrar_actividad, name='registrar_actividad'),
     path('registros/rapido/', views.registro_rapido, name='guardias_registro_rapido'),
     path('registros/<int:id>/procesar/', views.procesar_registro, name='guardias_procesar_registro'),

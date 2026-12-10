@@ -1,0 +1,121 @@
+<style>
+  .asistencia-bloqueada label { opacity: .65; cursor: not-allowed !important; }
+  .asistencia-motivo[hidden] { display: none !important; }
+</style>
+<div id="asistencia-aviso" class="alert alert-info mt-3" role="status" aria-live="polite"
+     data-url="{% url 'guardias_disponibilidad' %}" data-excluir="{{ registro.pk|default:'' }}">
+  <span id="asistencia-texto">Seleccione fecha y actividad para consultar incompatibilidades.</span>
+  <button type="button" id="asistencia-reintentar" class="btn btn-sm btn-outline-secondary ms-2" hidden>Actualizar disponibilidad</button>
+  <button type="button" id="asistencia-retirar" class="btn btn-sm btn-outline-danger ms-2" hidden>Retirar incompatibles seleccionados</button>
+</div>
+<script>
+(function () {
+  const form = document.getElementById('formAsignacion') || document.getElementById('formAsistencia');
+  const fecha = form.querySelector('#id_fecha');
+  const actividad = form.querySelector('#id_tipo_actividad');
+  const usuario = form.querySelector('#id_usuario');
+  const checks = [...form.querySelectorAll('.integrante')];
+  const aviso = document.getElementById('asistencia-aviso');
+  const texto = document.getElementById('asistencia-texto');
+  const retirar = document.getElementById('asistencia-retirar');
+  const reintentar = document.getElementById('asistencia-reintentar');
+  const submit = form.querySelector('button[type="submit"], #guardar, button:not([type])');
+  const grupo = form.querySelector('#grupo');
+  const todos = form.querySelector('#todos');
+  const opciones = usuario ? [...usuario.options].map(o => [o, o.textContent]) : [];
+  let motivos = {};
+  let listo = false;
+  let secuencia = 0;
+  // Colocar el aviso antes del listado o del formulario individual.
+  const zona = form.querySelector('#zonaSeleccion');
+  if (zona) zona.before(aviso); else form.prepend(aviso);
+  function pintar() {
+    const bloqueados = checks.filter(c => c.checked && motivos[c.value]);
+    const conflicto = usuario && motivos[usuario.value];
+    submit.disabled = !listo || !!conflicto || bloqueados.length > 0;
+    if (grupo) grupo.disabled = !listo;
+    if (todos) todos.disabled = !listo;
+    retirar.hidden = !listo || !bloqueados.length;
+    if (!listo) return;
+    aviso.classList.toggle('alert-danger', !!conflicto || bloqueados.length > 0);
+    aviso.classList.toggle('alert-info', !conflicto && !bloqueados.length);
+    texto.textContent = conflicto ? conflicto + ': seleccione otro trabajador o corrija el registro anterior.' :
+      bloqueados.length ? bloqueados.length + ' trabajador(es) seleccionados tienen incompatibilidades. Retírelos para continuar.' :
+      Object.keys(motivos).length + ' trabajador(es) con incompatibilidades registradas para esta fecha y actividad.';
+  }
+  function mostrar() {
+    for (const [opcion, nombre] of opciones) {
+      const motivo = motivos[opcion.value];
+      opcion.disabled = !!motivo;
+      opcion.textContent = nombre + (motivo ? ' — ' + motivo : '');
+    }
+    for (const c of checks) {
+      const tarjeta = c.closest('.tarjeta');
+      const motivo = motivos[c.value];
+      c.disabled = !listo || !!motivo;
+      tarjeta.draggable = listo && !motivo;
+      tarjeta.classList.toggle('asistencia-bloqueada', !!motivo);
+      const etiqueta = tarjeta.querySelector('.asistencia-motivo');
+      etiqueta.textContent = motivo || '';
+      etiqueta.hidden = !motivo;
+    }
+    pintar();
+    form.dispatchEvent(new Event('asistencia:actualizada'));
+  }
+  async function consultar() {
+    const turno = ++secuencia;
+    listo = false;
+    motivos = {};
+    reintentar.hidden = true;
+    aviso.classList.remove('alert-danger');
+    aviso.classList.add('alert-info');
+    mostrar();
+    if (!fecha.value || !actividad.value) {
+      texto.textContent = 'Seleccione fecha y actividad para consultar incompatibilidades.';
+      return;
+    }
+    texto.textContent = 'Consultando disponibilidad…';
+    try {
+      const url = new URL(aviso.dataset.url, window.location.href);
+      url.searchParams.set('fecha', fecha.value);
+      url.searchParams.set('actividad', actividad.value);
+      if (aviso.dataset.excluir) url.searchParams.set('excluir', aviso.dataset.excluir);
+      const respuesta = await fetch(url, {credentials: 'same-origin', cache: 'no-store', redirect: 'error'});
+      if (!respuesta.ok) throw new Error('Consulta no disponible');
+      const datos = await respuesta.json();
+      if (!datos.incompatibles || typeof datos.incompatibles !== 'object' || Array.isArray(datos.incompatibles)) throw new Error('Respuesta inválida');
+      if (turno !== secuencia) return;
+      motivos = datos.incompatibles;
+      listo = true;
+      mostrar();
+      reintentar.hidden = false;
+    } catch (error) {
+      if (turno !== secuencia) return;
+      texto.textContent = 'No se pudo consultar la disponibilidad. Actualice antes de guardar.';
+      reintentar.hidden = false;
+      aviso.classList.remove('alert-info');
+      aviso.classList.add('alert-danger');
+    }
+  }
+  fecha.addEventListener('change', consultar);
+  actividad.addEventListener('change', consultar);
+  reintentar.addEventListener('click', consultar);
+  form.addEventListener('change', pintar);
+  retirar.addEventListener('click', () => {
+    checks.forEach(c => { if (motivos[c.value]) c.checked = false; });
+    mostrar();
+  });
+  // Los controles programáticos de grupos también deben recalcular el bloqueo.
+  form.addEventListener('asistencia:actualizada', pintar);
+  for (const id of ['grupo', 'todos', 'limpiar', 'zonaSeleccion']) {
+    const control = form.querySelector('#' + id);
+    if (control) { control.addEventListener('click', pintar); control.addEventListener('change', pintar); control.addEventListener('drop', pintar); }
+  }
+  form.addEventListener('submit', e => {
+    if (!listo || (usuario && motivos[usuario.value]) || checks.some(c => c.checked && motivos[c.value])) {
+      e.preventDefault(); e.stopImmediatePropagation(); pintar();
+    }
+  }, true);
+  consultar();
+})();
+</script>
