@@ -16,7 +16,6 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 
-from django.db import DatabaseError
 from django.http import HttpResponseForbidden
 from django.views.decorators.http import require_http_methods
 
@@ -35,7 +34,6 @@ from .servicios_lotes import (
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
-from reportlab.lib.units import mm
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.pdfgen import canvas
@@ -44,26 +42,20 @@ from reportlab.platypus import (
     Table,
     TableStyle,
     Paragraph,
-    Spacer,
-    Image as RLImage,
 )
 
 from .models import (
     OrdenTiro,
-    DetalleOrdenTiro,
     Despacho,
     DetalleDespacho,
     MaterialOrden,
 )
-from .forms import OrdenTiroForm, DetalleOrdenTiroForm, MaterialOrdenForm
+from .forms import OrdenTiroForm
 
 from inventario.models import Insumo, MovimientoInventario
-from reportes.models import Notificacion, Auditoria
+from reportes.models import Auditoria
 from usuarios.models import Usuario
 from usuarios.decorators import rol_requerido
-from inventario.models import Insumo, MovimientoInventario
-from django.shortcuts import redirect
-from django.contrib import messages
 from xml.sax.saxutils import escape
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
@@ -2266,13 +2258,9 @@ def editar_materiales(request, orden_id):
         }
     )
 
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404
-from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_POST
 
 
-from inventario.models import MovimientoInventario
 
 @login_required
 @require_POST

@@ -1,4 +1,3 @@
-import csv
 import os
 from datetime import datetime, time
 from decimal import Decimal, InvalidOperation
@@ -7,8 +6,6 @@ import uuid
 from reportlab.graphics.barcode import code128, qr
 from reportlab.graphics.shapes import Drawing
 from reportlab.graphics import renderPDF
-from django.urls import reverse
-from reportlab.graphics.barcode import code128
 from reportlab.lib.units import mm
 from django.conf import settings
 from django.contrib import messages
@@ -921,7 +918,6 @@ def kardex_excel(request):
 
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
-    from openpyxl.utils import get_column_letter
     from django.http import HttpResponse
     from datetime import datetime
 
