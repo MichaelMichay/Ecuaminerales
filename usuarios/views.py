@@ -193,10 +193,22 @@ def logout_view(request: HttpRequest):
 def lista_usuarios(request):
     buscar = request.GET.get('buscar')
 
-    usuarios = Usuario.objects.all().order_by('username')
+    usuarios = Usuario.objects.all().order_by('last_name', 'first_name', 'pk')
 
     if buscar:
-        usuarios = usuarios.filter(username__icontains=buscar)
+        from django.db.models import Q
+
+        buscar = buscar.strip()
+
+        for termino in buscar.split():
+            usuarios = usuarios.filter(
+                Q(username__icontains=termino) |
+                Q(first_name__icontains=termino) |
+                Q(last_name__icontains=termino) |
+                Q(cedula__icontains=termino) |
+                Q(email__icontains=termino) |
+                Q(rol__nombre_rol__icontains=termino)
+            )
 
     paginator = Paginator(usuarios, 10)
     page_number = request.GET.get('page')

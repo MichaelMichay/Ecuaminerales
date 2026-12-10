@@ -34,7 +34,7 @@ class RegistroActividadForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['tipo_actividad'].queryset = TipoActividad.objects.filter(activo=True).order_by('nombre')
-        self.fields['usuario'].queryset = Usuario.objects.filter(is_active=True).order_by('first_name', 'last_name')
+        self.fields['usuario'].queryset = Usuario.objects.filter(is_active=True).order_by('last_name', 'first_name', 'pk')
 
     def clean_cantidad(self):
         cantidad = self.cleaned_data['cantidad']
@@ -54,7 +54,7 @@ class AsignacionRapidaForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['tipo_actividad'].queryset = TipoActividad.objects.filter(activo=True).order_by('nombre')
-        self.fields['trabajadores'].queryset = Usuario.objects.filter(is_active=True).order_by('first_name', 'last_name')
+        self.fields['trabajadores'].queryset = Usuario.objects.filter(is_active=True).order_by('last_name', 'first_name', 'pk')
 
 
 class GrupoTrabajoForm(forms.ModelForm):
@@ -69,7 +69,7 @@ class GrupoTrabajoForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['integrantes'].queryset = Usuario.objects.filter(is_active=True).order_by('first_name', 'last_name')
+        self.fields['integrantes'].queryset = Usuario.objects.filter(is_active=True).order_by('last_name', 'first_name', 'pk')
 
 
 

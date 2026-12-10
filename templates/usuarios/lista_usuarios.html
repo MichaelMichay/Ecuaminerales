@@ -14,16 +14,27 @@
 
       <hr />
 
-      <div class="row mb-4 justify-content-end">
-        <div class="col-md-5">
-          <input type="text" id="buscarUsuario" class="form-control" placeholder="Buscar usuario, nombre, correo o rol..." />
+      <form method="get" class="row mb-4 justify-content-end">
+        <div class="col-md-7">
+          <div class="input-group">
+            <input type="search" name="buscar"
+                   class="form-control"
+                   value="{{ buscar|default_if_none:'' }}"
+                   placeholder="Usuario, nombres, apellidos, cedula, correo o rol">
+            <button type="submit" class="btn btn-primary">
+              Buscar
+            </button>
+            <a href="{% url 'usuarios' %}" class="btn btn-outline-secondary">
+              Limpiar
+            </a>
+          </div>
         </div>
-      </div>
+      </form>
       <div class="table-responsive tabla-usuarios-responsive">
         <table class="table table-hover" id="tablaUsuarios">
           <thead>
             <tr>
-              <th>Nombres</th>
+              <th>Apellidos y nombres</th>
               <th>Correo</th>
               <th>Rol</th>
               <th>Estado</th>
@@ -34,7 +45,7 @@
           <tbody>
             {% for usuario in usuarios %}
               <tr>
-                <td>{{ usuario.first_name }} {{ usuario.last_name }}</td>
+                <td>{{ usuario.last_name|upper }} {{ usuario.first_name|upper }}</td>
                 <td>{{ usuario.email }}</td>
                 <td>{{ usuario.rol.nombre_rol }}</td>
 
@@ -56,17 +67,39 @@
               </tr>
             {% empty %}
               <tr>
-                <td colspan="6" class="text-center text-muted">No existen usuarios registrados.</td>
+                <td colspan="5" class="text-center text-muted">
+        No se encontraron usuarios.
+    </td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
 
-      <p id="sinResultados" class="text-center text-muted mt-3" style="display: none;">No se encontraron usuarios con esa búsqueda.</p>
+
 
       <div id="paginacionUsuarios">
-        {% include 'paginacion.html' %}
+        {% if page_obj.has_other_pages %}
+        <div class="d-flex justify-content-center align-items-center gap-3">
+          {% if page_obj.has_previous %}
+            <a class="btn btn-outline-primary"
+               href="?buscar={{ buscar|default_if_none:''|urlencode }}&amp;page={{ page_obj.previous_page_number }}">
+              Anterior
+            </a>
+          {% endif %}
+
+          <span>
+            Pagina {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
+          </span>
+
+          {% if page_obj.has_next %}
+            <a class="btn btn-outline-primary"
+               href="?buscar={{ buscar|default_if_none:''|urlencode }}&amp;page={{ page_obj.next_page_number }}">
+              Siguiente
+            </a>
+          {% endif %}
+        </div>
+      {% endif %}
       </div>
     </div>
   </div>
@@ -91,37 +124,5 @@
       })
     }
     
-    const buscarUsuario = document.getElementById('buscarUsuario')
-    const filasUsuarios = document.querySelectorAll('#tablaUsuarios tbody tr')
-    const sinResultados = document.getElementById('sinResultados')
-    const paginacionUsuarios = document.getElementById('paginacionUsuarios')
-    
-    buscarUsuario.addEventListener('keyup', function () {
-      let filtro = this.value.toLowerCase().trim()
-      let encontrados = 0
-    
-      filasUsuarios.forEach(function (fila) {
-        let textoFila = fila.textContent.toLowerCase()
-    
-        if (textoFila.includes(filtro)) {
-          fila.style.display = ''
-          encontrados++
-        } else {
-          fila.style.display = 'none'
-        }
-      })
-    
-      if (filtro.length > 0) {
-        paginacionUsuarios.style.display = 'none'
-      } else {
-        paginacionUsuarios.style.display = ''
-      }
-    
-      if (encontrados === 0 && filtro.length > 0) {
-        sinResultados.style.display = 'block'
-      } else {
-        sinResultados.style.display = 'none'
-      }
-    })
   </script>
 {% endblock %}

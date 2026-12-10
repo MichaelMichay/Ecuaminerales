@@ -124,7 +124,7 @@ def lista_registros(request):
         fecha_seleccionada = timezone.localdate()
     registros = list(RegistroActividad.objects.select_related(
         'usuario', 'tipo_actividad', 'lugar'
-    ).filter(fecha=fecha_seleccionada).order_by('usuario__first_name', 'usuario__last_name', 'usuario_id', '-id'))
+    ).filter(fecha=fecha_seleccionada).order_by('usuario__last_name', 'usuario__first_name', 'usuario_id', '-id'))
     grupos = []
     for _, registros_usuario in groupby(registros, lambda r: r.usuario_id):
         items = list(registros_usuario)
@@ -378,7 +378,7 @@ def revision_quincenal(request):
     registros = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, fecha__day__lte=15)
     resumen = list(registros.values('usuario_id', 'usuario__first_name', 'usuario__last_name').annotate(
         actividades=Count('id'),
-    ).order_by('usuario__first_name', 'usuario__last_name'))
+    ).order_by('usuario__last_name', 'usuario__first_name'))
     for fila in resumen:
         fila['confirmado'] = registros.filter(usuario_id=fila['usuario_id'], estado='CONFIRMADA').aggregate(s=Sum('valor_total'))['s'] or Decimal('0.00')
         fila['pendiente'] = registros.filter(usuario_id=fila['usuario_id'], estado='PENDIENTE').aggregate(s=Sum('valor_total'))['s'] or Decimal('0.00')
@@ -433,7 +433,7 @@ def resolver_reclamo(request, id):
 @responsable
 def liquidaciones_administracion(request):
     mes, anio = periodo(request)
-    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by('usuario__first_name', 'usuario__last_name')
+    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by('usuario__last_name', 'usuario__first_name')
     pendientes = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, estado__in=['PENDIENTE', 'IMPUGNADA']).count()
     reclamos = ReclamoActividad.objects.filter(mes=mes, anio=anio, estado='ABIERTO').count()
     return render(request, 'guardias/liquidaciones_admin.html', {
@@ -564,7 +564,7 @@ def cerrar_liquidaciones(request):
 
 
 def liquidaciones_cerradas(mes, anio):
-    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by('usuario__first_name', 'usuario__last_name')
+    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by('usuario__last_name', 'usuario__first_name')
     if not liquidaciones.exists() or liquidaciones.exclude(estado='CERRADA').exists():
         raise PermissionDenied('El informe solo puede emitirse cuando todas las liquidaciones del período estén cerradas.')
     return liquidaciones

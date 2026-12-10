@@ -100,7 +100,7 @@ class UsuarioForm(forms.ModelForm):
                 'Los nombres solo pueden contener letras.'
             )
 
-        return nombres
+        return " ".join(nombres.split()).upper()
 
     def clean_last_name(self):
 
@@ -116,7 +116,7 @@ class UsuarioForm(forms.ModelForm):
                 'Los apellidos solo pueden contener letras.'
             )
 
-        return apellidos
+        return " ".join(apellidos.split()).upper()
 
     def clean_cedula(self):
 
