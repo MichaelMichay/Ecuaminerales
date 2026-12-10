@@ -2,7 +2,6 @@ from django.db import models
 from django.utils import timezone
 from usuarios.models import Usuario
 from inventario.models import Insumo, LugarConsumo
-from django.conf import settings
 import random
 
 def generar_codigo():

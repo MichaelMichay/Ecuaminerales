@@ -17,7 +17,6 @@ from inventario.models import (
 from despachos.models import (
     OrdenTiro,
     MaterialOrden,
-    Despacho,
 )
 
 from despachos.servicios_lotes import (
