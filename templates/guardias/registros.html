@@ -62,7 +62,16 @@
                   <td>${{ r.valor_total }}</td>
                   <td>{{ r.get_estado_display }}</td>
                   <td>
-                    <a class="btn btn-sm btn-outline-primary" href="{% url 'guardias_editar_registro' r.id %}">Corregir</a>{% if r.estado == 'PENDIENTE' %}
+                    <a class="btn btn-sm btn-outline-primary" href="{% url 'guardias_editar_registro' r.id %}">Corregir</a>
+                    <details class="mt-1">
+                      <summary class="btn btn-sm btn-outline-danger">Eliminar / anular</summary>
+                      <form method="post" action="{% url 'guardias_anular_registro' r.pk %}" class="mt-2" onsubmit="return confirm('¿Anular esta actividad? No se borrara su historial.')">
+                        {% csrf_token %}
+                        <label class="form-label" for="motivo-anular-{{ r.pk }}">Motivo</label>
+                        <input id="motivo-anular-{{ r.pk }}" name="motivo" class="form-control form-control-sm" required maxlength="1000" />
+                        <button class="btn btn-danger btn-sm mt-1" type="submit">Anular actividad</button>
+                      </form>
+                    </details>{% if r.estado == 'PENDIENTE' %}
                       <form method="post" action="{% url 'guardias_procesar_registro' r.id %}" class="d-inline">
                         {% csrf_token %}
                         <input type="hidden" name="accion" value="CONFIRMADA" /><button class="btn btn-sm btn-success">Confirmar</button>
@@ -83,5 +92,17 @@
     {% empty %}
       <div class="alert alert-info">No hay registros para esta fecha.</div>
     {% endfor %}
+    {% if anulados %}
+      <details class="card p-3 mt-3">
+        <summary class="fw-bold">Historial de actividades anuladas</summary>
+        <div class="table-responsive mt-2">
+          <table class="table table-sm"><thead><tr><th>Trabajador</th><th>Actividad</th><th>Motivo / estado anterior</th><th>Responsable</th><th>Fecha de anulacion</th></tr></thead><tbody>
+          {% for h in anulados %}
+            <tr><td>{{ h.registro.usuario|nombre_trabajador }}</td><td>{{ h.registro.tipo_actividad.nombre }}</td><td>{{ h.detalle }}</td><td>{{ h.actor|nombre_trabajador }}</td><td>{{ h.fecha|date:'d/m/Y H:i' }}</td></tr>
+          {% endfor %}
+          </tbody></table>
+        </div>
+      </details>
+    {% endif %}
   </div>
 {% endblock %}

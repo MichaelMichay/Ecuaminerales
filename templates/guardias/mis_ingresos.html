@@ -79,6 +79,14 @@
         </tbody>
       </table>
     </div>
+    {% if anulados %}
+      <details class="card p-3 mb-3">
+        <summary>Actividades anuladas (sin efecto en los totales)</summary>
+        <ul class="mb-0 mt-2">
+          {% for r in anulados %}<li>{{ r.fecha|date:'d/m/Y' }} — {{ r.tipo_actividad.nombre }} — Anulada</li>{% endfor %}
+        </ul>
+      </details>
+    {% endif %}
     {% if revisiones %}
       <h5 class="mt-4">Revisiones quincenales</h5><ul>
         {% for r in revisiones %}

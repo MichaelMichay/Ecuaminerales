@@ -46,6 +46,7 @@ class RegistroActividad(models.Model):
         ('CONFIRMADA', 'Confirmada'),
         ('RECHAZADA', 'Rechazada'),
         ('IMPUGNADA', 'Impugnada'),
+        ('ANULADA', 'Anulada'),
     )
     usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name='registros_actividad')
     tipo_actividad = models.ForeignKey(TipoActividad, on_delete=models.PROTECT, related_name='registros')

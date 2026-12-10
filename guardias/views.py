@@ -116,6 +116,21 @@ def editar_actividad(request, id):
     return render(request, 'guardias/editar_actividad.html', {'form': form, 'actividad': actividad})
 
 
+def conflictos_asistencia(usuarios_ids, fecha, actividad, excluir_id=None):
+    """FALTA representa ausencia durante toda la fecha; no depende del lugar."""
+    registros = RegistroActividad.objects.filter(
+        usuario_id__in=usuarios_ids, fecha=fecha,
+        estado__in=['PENDIENTE', 'CONFIRMADA', 'IMPUGNADA'],
+    ).select_related('tipo_actividad')
+    if excluir_id is not None:
+        registros = registros.exclude(pk=excluir_id)
+    falta = actividad.nombre.strip().casefold() == 'falta'
+    return {
+        r.usuario_id for r in registros
+        if falta or r.tipo_actividad.nombre.strip().casefold() == 'falta'
+    }
+
+
 @responsable
 def lista_registros(request):
     fecha_str = request.GET.get('fecha')
@@ -125,7 +140,7 @@ def lista_registros(request):
         fecha_seleccionada = timezone.localdate()
     registros = list(RegistroActividad.objects.select_related(
         'usuario', 'tipo_actividad', 'lugar'
-    ).filter(fecha=fecha_seleccionada).order_by(*orden_trabajadores('usuario__'), 'usuario_id', '-id'))
+    ).filter(fecha=fecha_seleccionada).exclude(estado='ANULADA').order_by(*orden_trabajadores('usuario__'), 'usuario_id', '-id'))
     grupos = []
     for _, registros_usuario in groupby(registros, lambda r: r.usuario_id):
         items = list(registros_usuario)
@@ -136,6 +151,7 @@ def lista_registros(request):
         })
     return render(request, 'guardias/registros.html', {
         'grupos': grupos,
+        'anulados': HistorialActividad.objects.filter(accion='ANULACION', registro__fecha=fecha_seleccionada, registro__estado='ANULADA').select_related('registro__usuario', 'registro__tipo_actividad', 'actor').order_by(*orden_trabajadores('registro__usuario__'), 'registro__usuario_id', '-fecha', '-pk'),
         'total_generado': sum((r.valor_total for r in registros if r.estado == 'CONFIRMADA'), Decimal('0.00')),
         'total_registrado': sum((r.valor_total for r in registros), Decimal('0.00')),
         'total_registros': len(registros),
@@ -146,6 +162,7 @@ def lista_registros(request):
 
 
 @registrador
+@transaction.atomic
 def registrar_actividad(request):
     usuario_id = request.GET.get('usuario_id') or request.POST.get('usuario')
     fecha_param = request.GET.get('fecha')
@@ -157,6 +174,8 @@ def registrar_actividad(request):
         registro = form.save(commit=False)
         if liquidacion_existente(registro.usuario_id, registro.fecha):
             form.add_error(None, 'Este trabajador ya tiene una liquidación generada para ese mes. No se pueden añadir actividades sin un ajuste formal.')
+        elif conflictos_asistencia([registro.usuario_id], registro.fecha, registro.tipo_actividad):
+            form.add_error('tipo_actividad', 'Existe una falta u otra actividad incompatible para esta fecha. Corrija o anule el registro anterior.')
         else:
             actividad = registro.tipo_actividad
             registro.valor_unitario = actividad.valor
@@ -175,6 +194,7 @@ def registrar_actividad(request):
 
 
 @registrador
+@transaction.atomic
 def registro_rapido(request):
     ultimo = None
     initial = {'fecha': timezone.localdate()}
@@ -185,7 +205,7 @@ def registro_rapido(request):
                 'tipo_actividad': ultimo.tipo_actividad_id,
                 'lugar': ultimo.lugar_id,
                 'cantidad': ultimo.cantidad,
-                'trabajadores': list(ultimo.registros.values_list('usuario_id', flat=True)),
+                'trabajadores': list(ultimo.registros.exclude(estado='ANULADA').values_list('usuario_id', flat=True)),
                 'observacion': ultimo.observacion,
             })
     form = AsignacionRapidaForm(request.POST or None, initial=initial)
@@ -198,10 +218,14 @@ def registro_rapido(request):
         cantidad = data['cantidad']
         duplicados = list(RegistroActividad.objects.filter(
             usuario__in=usuarios, fecha=fecha, tipo_actividad=actividad, lugar=lugar
-        ).values_list('usuario__first_name', 'usuario__last_name'))
+        ).exclude(estado='ANULADA').values_list('usuario__first_name', 'usuario__last_name'))
         bloqueados = [u.get_full_name() or str(u) for u in usuarios if liquidacion_existente(u.pk, fecha)]
+        conflictos = conflictos_asistencia([u.pk for u in usuarios], fecha, actividad)
         if bloqueados:
             form.add_error('trabajadores', 'Mes liquidado para: ' + ', '.join(bloqueados))
+        elif conflictos:
+            nombres = ', '.join(nombre_trabajador(u) for u in usuarios if u.pk in conflictos)
+            form.add_error('trabajadores', 'Falta o actividad incompatible para: ' + nombres + '. Retire estas personas de la seleccion o corrija el registro anterior.')
         elif duplicados and request.POST.get('permitir_duplicados') != 'si':
             form.add_error('trabajadores', 'Ya existe la misma actividad, lugar y fecha para: ' + ', '.join((' '.join(x)).strip() for x in duplicados) + '. Revise y marque «Permitir registros repetidos» solo si se trata de trabajos adicionales reales.')
         else:
@@ -283,6 +307,8 @@ def procesar_registro(request, id):
             messages.error(request, 'No se puede modificar una actividad con liquidación generada.')
         elif registro.estado != 'PENDIENTE':
             messages.warning(request, 'Solo se pueden resolver registros pendientes.')
+        elif accion == 'CONFIRMADA' and conflictos_asistencia([registro.usuario_id], registro.fecha, registro.tipo_actividad, registro.pk):
+            messages.error(request, 'Existe una falta u otra actividad incompatible para esta fecha.')
         else:
             registro.estado = accion
             registro.confirmado_por = request.user if accion == 'CONFIRMADA' else None
@@ -296,8 +322,33 @@ def procesar_registro(request, id):
 
 
 @responsable
+@require_POST
+def anular_registro(request, id):
+    motivo = request.POST.get('motivo', '').strip()
+    with transaction.atomic():
+        registro = get_object_or_404(RegistroActividad.objects.select_for_update(), pk=id)
+        if not motivo or len(motivo) > 1000:
+            messages.error(request, 'Indique un motivo de anulacion de hasta 1000 caracteres.')
+        elif liquidacion_existente(registro.usuario_id, registro.fecha):
+            messages.error(request, 'No se puede anular una actividad con liquidacion generada.')
+        elif registro.estado == 'ANULADA':
+            messages.warning(request, 'La actividad ya fue anulada.')
+        else:
+            anterior = registro.estado
+            registro.estado = 'ANULADA'
+            registro.save(update_fields=['estado'])
+            auditoria(registro, request.user, 'ANULACION', f'Estado anterior: {anterior}. Motivo: {motivo}')
+            messages.success(request, 'Actividad anulada. Se conserva el historial y el valor original.')
+    return redirect(f"{reverse('guardias_registros')}?fecha={registro.fecha}")
+
+
+@responsable
+@transaction.atomic
 def editar_registro(request, id):
     registro = get_object_or_404(RegistroActividad, pk=id)
+    if registro.estado == 'ANULADA':
+        messages.error(request, 'No se permite editar una actividad anulada.')
+        return redirect(f"{reverse('guardias_registros')}?fecha={registro.fecha}")
     if liquidacion_existente(registro.usuario_id, registro.fecha):
         messages.error(request, 'El mes ya tiene liquidación; no se permite editar el registro.')
         return redirect(f"{reverse('guardias_registros')}?fecha={registro.fecha}")
@@ -309,8 +360,12 @@ def editar_registro(request, id):
         else:
             with transaction.atomic():
                 original = RegistroActividad.objects.select_for_update().get(pk=id)
-                if liquidacion_existente(original.usuario_id, original.fecha):
+                if original.estado == 'ANULADA':
+                    form.add_error(None, 'El registro fue anulado durante la edicion.')
+                elif liquidacion_existente(original.usuario_id, original.fecha):
                     form.add_error(None, 'El registro fue liquidado durante la edición.')
+                elif conflictos_asistencia([nuevo.usuario_id], nuevo.fecha, nuevo.tipo_actividad, original.pk):
+                    form.add_error('tipo_actividad', 'Existe una falta u otra actividad incompatible para esta fecha.')
                 else:
                     anterior = f'{original.usuario_id}, {original.fecha}, {original.tipo_actividad_id}, {original.cantidad}, {original.valor_total}, {original.estado}'
                     # Una corrección pendiente de revisión siempre vuelve a CONFIRMADA al hacerla un responsable.
@@ -332,12 +387,15 @@ def mis_ingresos(request):
     registros = RegistroActividad.objects.filter(
         usuario=request.user, fecha__year=anio, fecha__month=mes
     ).select_related('tipo_actividad', 'lugar').order_by('fecha', 'pk')
+    anulados = registros.filter(estado='ANULADA')
+    registros = registros.exclude(estado='ANULADA')
     confirmados = registros.filter(estado='CONFIRMADA')
     total_confirmado = confirmados.aggregate(total=Sum('valor_total'))['total'] or Decimal('0.00')
     total_pendiente = registros.filter(estado='PENDIENTE').aggregate(total=Sum('valor_total'))['total'] or Decimal('0.00')
     liquidacion = LiquidacionMensual.objects.filter(usuario=request.user, mes=mes, anio=anio).first()
     return render(request, 'guardias/mis_ingresos.html', {
         'registros': registros,
+        'anulados': anulados,
         'liquidacion': liquidacion,
         'mes': mes, 'anio': anio,
         'total_generado': total_confirmado,
@@ -376,7 +434,7 @@ def presentar_reclamo(request):
 @responsable
 def revision_quincenal(request):
     mes, anio = periodo(request)
-    registros = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, fecha__day__lte=15)
+    registros = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, fecha__day__lte=15).exclude(estado='ANULADA')
     resumen = list(registros.values('usuario_id', 'usuario__first_name', 'usuario__last_name', 'usuario__username').annotate(
         actividades=Count('id'),
     ).order_by(*orden_trabajadores('usuario__'), 'usuario_id'))
@@ -456,7 +514,7 @@ def generar_liquidaciones(request):
         return redirect(url_mes('guardias_liquidaciones', mes, anio))
     with transaction.atomic():
         registros = RegistroActividad.objects.filter(fecha__year=anio, fecha__month=mes)
-        if registros.exclude(estado__in=['CONFIRMADA', 'RECHAZADA']).exists():
+        if registros.exclude(estado__in=['CONFIRMADA', 'RECHAZADA', 'ANULADA']).exists():
             messages.error(request, 'Hay actividades pendientes o impugnadas. Resuélvalas primero.')
         elif ReclamoActividad.objects.filter(mes=mes, anio=anio, estado='ABIERTO').exists():
             messages.error(request, 'Hay reclamos abiertos. Resuélvalos primero.')
@@ -650,7 +708,7 @@ def reporte_diario_actividades_pdf(request):
         fecha = timezone.localdate()
 
     registros = (
-        RegistroActividad.objects.filter(fecha=fecha)
+        RegistroActividad.objects.filter(fecha=fecha).exclude(estado='ANULADA')
         .select_related('usuario', 'tipo_actividad', 'lugar')
         .order_by(*orden_trabajadores('usuario__'), 'usuario_id', 'id')
     )
