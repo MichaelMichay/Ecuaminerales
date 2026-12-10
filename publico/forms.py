@@ -8,7 +8,6 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .models import AjusteCategoria, Comunicado, ImagenInsumo,Documento
 
-MAX_PDF_BYTES = 10 * 1024 * 1024        # peso máximo del PDF subido
 MAX_PDF = 10 * 1024 * 1024         # peso máximo de un documento PDF
 MAX_BYTES = 5 * 1024 * 1024        # peso máximo del archivo subido
 MAX_PIXELES = 40_000_000           # protege contra imágenes "bomba"

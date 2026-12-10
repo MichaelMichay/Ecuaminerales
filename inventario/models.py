@@ -178,67 +178,23 @@ class LugarConsumo(models.Model):
 
 class MovimientoInventario(models.Model):
 
-    TIPO_MOVIMIENTO = (
-        ('ENTRADA', 'ENTRADA'),
-        ('SALIDA', 'SALIDA'),
-    )
 
-    tipo_movimiento = models.CharField(
-        max_length=20,
-        choices=TIPO_MOVIMIENTO
-    )
 
-    cantidad = models.DecimalField(
-        max_digits=12,
-        decimal_places=2
-    )
 
-    stock_anterior = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=0
-    )
 
-    stock_actual = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
-        default=0
-    )
 
-    observacion = models.TextField(
-        blank=True,
-        null=True
-    )
 
-    fecha_movimiento = models.DateTimeField(
-        default=timezone.now
-    )
 
     # ====================================
     # PRODUCTO Y RESPONSABLE
     # ====================================
 
-    insumo = models.ForeignKey(
-        Insumo,
-        on_delete=models.CASCADE
-    )
 
-    usuario = models.ForeignKey(
-        Usuario,
-        on_delete=models.CASCADE
-    )
 
     # ====================================
     # DESPACHO TRADICIONAL
     # ====================================
 
-    despacho = models.ForeignKey(
-        'despachos.Despacho',
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name='movimientos_inventario'
-    )
 
     # ====================================
     # DESPACHO RÁPIDO
@@ -256,20 +212,7 @@ class MovimientoInventario(models.Model):
     # LOTE DEL PRODUCTO
     # ====================================
 
-    lote = models.ForeignKey(
-        'LoteInsumo',
-        on_delete=models.PROTECT,
-        null=True,
-        blank=True,
-        related_name='movimientos_inventario'
-    )
 
-    def __str__(self):
-
-        return (
-            f'{self.tipo_movimiento} - '
-            f'{self.insumo.nombre_insumo}'
-        )
     TIPO_MOVIMIENTO = (
         ('ENTRADA', 'ENTRADA'),
         ('SALIDA', 'SALIDA'),
