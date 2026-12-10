@@ -1,5 +1,5 @@
 import csv
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from functools import wraps
 from io import BytesIO
@@ -710,7 +710,7 @@ def reporte_diario_actividades_pdf(request):
         )
         celdas = [[
             'N.º', 'NOMBRES Y APELLIDOS', 'ACTIVIDADES Y CANTIDADES',
-            'OBSERVACIONES', 'FIRMA / VISTO',
+            'OBSERVACIONES', 'FIRMA',
         ]]
         for numero, nombre, actividades, observaciones in datos:
             celdas.append([
@@ -776,14 +776,14 @@ def reporte_diario_actividades_pdf(request):
 
     buffer = BytesIO()
     pdf = Canvas(buffer, pagesize=(ancho, alto))
-    pdf.setTitle(f'ECUAMINERALES - Actividades {fecha:%d-%m-%Y}')
-    pdf.setAuthor('ECUAMINERALES')
+    pdf.setTitle(f'ECUMINERALES - Actividades {fecha:%d-%m-%Y}')
+    pdf.setAuthor('ECUMINERALES')
 
     for numero_pagina, (datos, tamano, padding) in enumerate(paginas, 1):
         pdf.setFillColor(azul)
         pdf.setFont('Helvetica-Bold', 12)
         pdf.drawCentredString(ancho / 2, alto - 12 * mm,
-                              'ECUAMINERALES')
+                              'ECUMINERALES')
         pdf.setFont('Helvetica-Bold', 9)
         pdf.drawCentredString(
             ancho / 2, alto - 18 * mm,
@@ -804,11 +804,10 @@ def reporte_diario_actividades_pdf(request):
         pdf.setFont('Helvetica', 7)
         pdf.drawString(
             margen, 18 * mm,
-            'Firma/visto: constancia de revision del registro diario. '
-            'P = pendiente; R = rechazada; I = impugnada.',
+            '[P] Pendiente; [R] Rechazada; [I] Impugnada.'
         )
         pdf.line(margen, 9 * mm, margen + 62 * mm, 9 * mm)
-        pdf.drawString(margen, 6 * mm, 'Encargado de Mina / Responsable')
+        pdf.drawString(margen, 6 * mm, 'Responsable')
         pdf.drawRightString(
             ancho - margen, 7 * mm,
             f'{fecha:%d/%m/%Y}  |  Pagina {numero_pagina} de {len(paginas)}',
