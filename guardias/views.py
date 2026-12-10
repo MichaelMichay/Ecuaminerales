@@ -25,6 +25,7 @@ from .models import (
     ReclamoActividad, RegistroActividad, RevisionQuincenal, TipoActividad,
 )
 from usuarios.models import Usuario
+from .presentacion import nombre_trabajador, orden_trabajadores
 
 
 # El proyecto utiliza request.user.rol.nombre_rol.
@@ -124,7 +125,7 @@ def lista_registros(request):
         fecha_seleccionada = timezone.localdate()
     registros = list(RegistroActividad.objects.select_related(
         'usuario', 'tipo_actividad', 'lugar'
-    ).filter(fecha=fecha_seleccionada).order_by('usuario__last_name', 'usuario__first_name', 'usuario_id', '-id'))
+    ).filter(fecha=fecha_seleccionada).order_by(*orden_trabajadores('usuario__'), 'usuario_id', '-id'))
     grupos = []
     for _, registros_usuario in groupby(registros, lambda r: r.usuario_id):
         items = list(registros_usuario)
@@ -376,10 +377,12 @@ def presentar_reclamo(request):
 def revision_quincenal(request):
     mes, anio = periodo(request)
     registros = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, fecha__day__lte=15)
-    resumen = list(registros.values('usuario_id', 'usuario__first_name', 'usuario__last_name').annotate(
+    resumen = list(registros.values('usuario_id', 'usuario__first_name', 'usuario__last_name', 'usuario__username').annotate(
         actividades=Count('id'),
-    ).order_by('usuario__last_name', 'usuario__first_name'))
+    ).order_by(*orden_trabajadores('usuario__'), 'usuario_id'))
     for fila in resumen:
+        nombre = ' '.join((fila['usuario__last_name'] + ' ' + fila['usuario__first_name']).split())
+        fila['nombre_trabajador'] = (nombre or fila['usuario__username']).upper()
         fila['confirmado'] = registros.filter(usuario_id=fila['usuario_id'], estado='CONFIRMADA').aggregate(s=Sum('valor_total'))['s'] or Decimal('0.00')
         fila['pendiente'] = registros.filter(usuario_id=fila['usuario_id'], estado='PENDIENTE').aggregate(s=Sum('valor_total'))['s'] or Decimal('0.00')
         fila['revision'] = RevisionQuincenal.objects.filter(usuario_id=fila['usuario_id'], mes=mes, anio=anio).first()
@@ -405,7 +408,7 @@ def registrar_revision(request):
 @responsable
 def reclamos_administracion(request):
     mes, anio = periodo(request)
-    reclamos = ReclamoActividad.objects.filter(mes=mes, anio=anio).select_related('usuario', 'registro')
+    reclamos = ReclamoActividad.objects.filter(mes=mes, anio=anio).select_related('usuario', 'registro__tipo_actividad').order_by(*orden_trabajadores('usuario__'), 'usuario_id', '-creado_el', '-pk')
     return render(request, 'guardias/reclamos_admin.html', {'reclamos': reclamos, 'mes': mes, 'anio': anio})
 
 
@@ -433,7 +436,7 @@ def resolver_reclamo(request, id):
 @responsable
 def liquidaciones_administracion(request):
     mes, anio = periodo(request)
-    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by('usuario__last_name', 'usuario__first_name')
+    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by(*orden_trabajadores('usuario__'), 'usuario_id')
     pendientes = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, estado__in=['PENDIENTE', 'IMPUGNADA']).count()
     reclamos = ReclamoActividad.objects.filter(mes=mes, anio=anio, estado='ABIERTO').count()
     return render(request, 'guardias/liquidaciones_admin.html', {
@@ -564,7 +567,7 @@ def cerrar_liquidaciones(request):
 
 
 def liquidaciones_cerradas(mes, anio):
-    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by('usuario__last_name', 'usuario__first_name')
+    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by(*orden_trabajadores('usuario__'), 'usuario_id')
     if not liquidaciones.exists() or liquidaciones.exclude(estado='CERRADA').exists():
         raise PermissionDenied('El informe solo puede emitirse cuando todas las liquidaciones del período estén cerradas.')
     return liquidaciones
@@ -580,7 +583,7 @@ def reporte_contabilidad_csv(request):
     escritor = csv.writer(respuesta, delimiter=';')
     escritor.writerow(['Año', 'Mes', 'Trabajador', 'Actividades confirmadas', 'Total USD', 'Estado', 'Fecha cierre'])
     for l in liquidaciones:
-        escritor.writerow([anio, mes, l.usuario.get_full_name() or str(l.usuario), l.total_actividades, f'{l.total_generado:.2f}', l.estado, timezone.localtime(l.fecha_cierre).strftime('%Y-%m-%d %H:%M') if l.fecha_cierre else ''])
+        escritor.writerow([anio, mes, nombre_trabajador(l.usuario), l.total_actividades, f'{l.total_generado:.2f}', l.estado, timezone.localtime(l.fecha_cierre).strftime('%Y-%m-%d %H:%M') if l.fecha_cierre else ''])
     return respuesta
 
 
@@ -588,23 +591,27 @@ def reporte_contabilidad_csv(request):
 def reporte_contabilidad_pdf(request):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
+    from html import escape
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
     mes, anio = periodo(request)
     liquidaciones = list(liquidaciones_cerradas(mes, anio))
     buffer = BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=30, leftMargin=30)
-    elementos = [Paragraph(f'ECUAMINERALES - Informe de actividades {mes:02d}/{anio}', getSampleStyleSheet()['Heading2']), Spacer(1, 12)]
-    tabla = [['Trabajador', 'Actividades', 'Total USD']]
+    elementos = [Paragraph(f'ECUMINERALES - Informe de actividades {mes:02d}/{anio}', getSampleStyleSheet()['Heading2']), Spacer(1, 12)]
+    estilo_nombre = getSampleStyleSheet()['Normal']
+    tabla = [['Apellidos y nombres', 'Actividades', 'Total USD']]
     total = Decimal('0.00')
     for l in liquidaciones:
-        tabla.append([(l.usuario.get_full_name() or str(l.usuario))[:55], str(l.total_actividades), f'{l.total_generado:.2f}'])
+        tabla.append([Paragraph(escape(nombre_trabajador(l.usuario)), estilo_nombre), str(l.total_actividades), f'{l.total_generado:.2f}'])
         total += l.total_generado
     tabla.append(['TOTAL', '', f'{total:.2f}'])
     t = Table(tabla, colWidths=[320, 90, 110], repeatRows=1)
     t.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#E5EAF0')),
         ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.HexColor('#EDF3FA'), colors.white]),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E5EAF0')),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('ALIGN', (1, 1), (-1, -1), 'RIGHT'),
         ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
@@ -645,7 +652,7 @@ def reporte_diario_actividades_pdf(request):
     registros = (
         RegistroActividad.objects.filter(fecha=fecha)
         .select_related('usuario', 'tipo_actividad', 'lugar')
-        .order_by('usuario__last_name', 'usuario__first_name', 'usuario_id', 'id')
+        .order_by(*orden_trabajadores('usuario__'), 'usuario_id', 'id')
     )
     usuario_id = request.GET.get('usuario_id')
     trabajador = None
@@ -668,7 +675,7 @@ def reporte_diario_actividades_pdf(request):
     filas = []
     for numero, actividades in enumerate(grupos.values(), 1):
         usuario = actividades[0].usuario
-        nombre = (usuario.get_full_name() or usuario.username).upper()
+        nombre = nombre_trabajador(usuario)
         descripciones = []
         observaciones = []
         for registro in actividades:
@@ -692,7 +699,7 @@ def reporte_diario_actividades_pdf(request):
     margen = 9 * mm
     ancho_tabla = ancho - 2 * margen
     azul = colors.HexColor('#283A7C')
-    gris = colors.HexColor('#F6F7F9')
+    gris = colors.HexColor('#EDF3FA')
     y_inicio = alto - 31 * mm
     y_final = 25 * mm
     espacio_tabla = y_inicio - y_final
@@ -709,7 +716,7 @@ def reporte_diario_actividades_pdf(request):
             'NombreDiario', parent=texto, fontName='Helvetica-Bold',
         )
         celdas = [[
-            'N.º', 'NOMBRES Y APELLIDOS', 'ACTIVIDADES Y CANTIDADES',
+            'N.º', 'APELLIDOS Y NOMBRES', 'ACTIVIDADES Y CANTIDADES',
             'OBSERVACIONES', 'FIRMA',
         ]]
         for numero, nombre, actividades, observaciones in datos:

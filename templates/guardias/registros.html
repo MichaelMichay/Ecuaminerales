@@ -1,5 +1,8 @@
 {% extends 'base.html' %}
+{% load guardias_presentacion %}
 {% block content %}
+{% include "guardias/_contraste_trabajadores.html" %}
+
   <div class="container-fluid py-4">
     <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
       <h3>Registro diario de actividades</h3><div class="d-flex flex-wrap gap-2">
@@ -32,9 +35,9 @@
       </div>
     </div>
     {% for grupo in grupos %}
-      <div class="card shadow-sm mb-3">
+      <div class="card shadow-sm mb-3 guardias-bloque {% cycle 'guardias-tono-a' 'guardias-tono-b' %}">
         <div class="card-header d-flex justify-content-between">
-          <strong>{{ grupo.usuario.get_full_name|default:grupo.usuario.username }}</strong><span>Subtotal registrado: ${{ grupo.subtotal|floatformat:2 }}</span>
+          <strong>{{ forloop.counter }}. {{ grupo.usuario|nombre_trabajador }}</strong><span>Subtotal registrado: ${{ grupo.subtotal|floatformat:2 }}</span>
         </div>
         <div class="table-responsive">
           <table class="table table-sm mb-0 align-middle">

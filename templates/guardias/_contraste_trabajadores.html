@@ -1,0 +1,19 @@
+<style>
+    .guardias-tono-a { --guardias-fondo: #edf3fa; --guardias-cabecera: #dce7f3; }
+    .guardias-tono-b { --guardias-fondo: #ffffff; --guardias-cabecera: #eef0f2; }
+    .guardias-bloque { border: 1px solid #c4d0dd; background: var(--guardias-fondo); }
+    .guardias-bloque > .card-header { background: var(--guardias-cabecera); color: #25364d; gap: .5rem; flex-wrap: wrap; }
+    .guardias-bloque .table > thead > tr > * { background: var(--guardias-cabecera); color: #25364d; }
+    .guardias-bloque .table > tbody > tr > *,
+    .table > tbody > tr.guardias-tono-a > *,
+    .table > tbody > tr.guardias-tono-b > * {
+        --bs-table-bg: var(--guardias-fondo);
+        --bs-table-accent-bg: transparent;
+        --bs-table-striped-bg: var(--guardias-fondo);
+        background-color: var(--guardias-fondo);
+        color: #25364d;
+    }
+    .guardias-tarjeta { background: var(--guardias-fondo); color: #25364d; overflow-wrap: anywhere; }
+    .guardias-tarjeta:has(input:checked) { outline: 2px solid #315c90; outline-offset: -2px; }
+    .guardias-nombre { font-weight: 600; overflow-wrap: anywhere; }
+</style>

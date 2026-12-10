@@ -1,8 +1,11 @@
 {% extends 'base.html' %}
-{% block content %}<div class="container-fluid py-4"><h3>Reclamos de trabajadores</h3><form method="get" class="d-flex gap-2 mb-3"><input name="mes" type="number" min="1" max="12" value="{{ mes }}" class="form-control" style="max-width:110px"><input name="anio" type="number" min="2000" max="2100" value="{{ anio }}" class="form-control" style="max-width:150px"><button class="btn btn-outline-primary">Consultar</button></form><div class="table-responsive"><table class="table table-striped"><thead><tr><th>Trabajador</th><th>Registro</th>
+{% load guardias_presentacion %}
+{% block content %}
+{% include "guardias/_contraste_trabajadores.html" %}
+<div class="container-fluid py-4"><h3>Reclamos de trabajadores</h3><form method="get" class="d-flex gap-2 mb-3"><input name="mes" type="number" min="1" max="12" value="{{ mes }}" class="form-control" style="max-width:110px"><input name="anio" type="number" min="2000" max="2100" value="{{ anio }}" class="form-control" style="max-width:150px"><button class="btn btn-outline-primary">Consultar</button></form><div class="table-responsive"><table class="table"><thead><tr><th>Trabajador</th><th>Registro</th>
     <th>Fecha de actividad</th>
     <th>Fecha del reclamo</th>
-    <th>Fecha de resoluci&oacute;n</th><th>Reclamo</th><th>Estado</th><th>Respuesta</th></tr></thead><tbody>{% for r in reclamos %}<tr><td>{{ r.usuario.get_full_name }}</td><td>{% if r.registro %}#{{ r.registro_id }} - {{ r.registro.tipo_actividad.nombre }}{% else %}General{% endif %}</td><td>
+    <th>Fecha de resoluci&oacute;n</th><th>Reclamo</th><th>Estado</th><th>Respuesta</th></tr></thead><tbody>{% for r in reclamos %}{% ifchanged r.usuario_id %}{% cycle 'guardias-tono-a' 'guardias-tono-b' as tono silent %}{% endifchanged %}<tr class="{{ tono }}"><td class="guardias-nombre">{{ r.usuario|nombre_trabajador }}</td><td>{% if r.registro %}#{{ r.registro_id }} - {{ r.registro.tipo_actividad.nombre }}{% else %}General{% endif %}</td><td>
         {% if r.registro %}
             {{ r.registro.fecha|date:"d/m/Y" }}
         {% else %}

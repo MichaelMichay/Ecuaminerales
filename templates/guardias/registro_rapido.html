@@ -1,5 +1,8 @@
 {% extends 'base.html' %}
+{% load guardias_presentacion %}
 {% block content %}
+{% include "guardias/_contraste_trabajadores.html" %}
+
 <div class="container-fluid py-4" style="max-width:1180px">
   <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
     <div><h3 class="mb-1">Registro rápido de actividades</h3><p class="text-muted">Una actividad para varios trabajadores. Se guardará un registro individual por cada integrante.</p></div>
@@ -16,17 +19,17 @@
     </div>
     <div class="row g-3 mb-3">
       <div class="col-md-5"><label class="form-label">Seleccionar grupo frecuente (opcional)</label><select id="grupo" class="form-select"><option value="">Seleccionar grupo…</option>{% for g in grupos_json %}<option value="{{ g.id }}">{{ g.nombre }}</option>{% endfor %}</select></div>
-      <div class="col-md-4"><label class="form-label">Buscar trabajador</label><input id="buscar" type="search" class="form-control" placeholder="Escriba un nombre"></div>
+      <div class="col-md-4"><label class="form-label">Buscar trabajador</label><input id="buscar" type="search" class="form-control" placeholder="Apellidos o nombres"></div>
       <div class="col-md-3 d-flex gap-2 align-items-end"><button type="button" class="btn btn-outline-primary" id="todos">Seleccionar visibles</button><button type="button" class="btn btn-outline-secondary" id="limpiar">Limpiar</button></div>
     </div>
     <div class="border rounded-3 p-3 mb-2" id="zonaSeleccion" aria-label="Trabajadores a asignar">
       <p class="text-muted mb-2">Marque las personas que realmente participaron. También puede arrastrar sus tarjetas a esta zona desde una computadora.</p>
       <div id="tarjetas" class="row g-2">
       {% for trabajador in form.fields.trabajadores.queryset %}
-        <div class="col-6 col-sm-4 col-lg-3 tarjeta" data-nombre="{{ trabajador.get_full_name|default:trabajador.username|lower }}" draggable="true" data-id="{{ trabajador.pk }}">
-          <label class="border rounded-3 px-3 py-2 d-flex align-items-center gap-2 w-100" style="cursor:pointer">
+        <div class="col-6 col-sm-4 col-lg-3 tarjeta" data-nombre="{{ trabajador|nombre_trabajador|lower }}" draggable="true" data-id="{{ trabajador.pk }}">
+          <label class="border rounded-3 px-3 py-2 d-flex align-items-center gap-2 w-100 guardias-tarjeta {% cycle 'guardias-tono-a' 'guardias-tono-b' %}" style="cursor:pointer">
             <input class="form-check-input integrante" type="checkbox" name="trabajadores" value="{{ trabajador.pk }}" {% if trabajador.pk|stringformat:'s' in selected_ids %}checked{% endif %}>
-            <span>{{ trabajador.get_full_name|default:trabajador.username }}</span>
+            <span>{{ trabajador|nombre_trabajador }}</span>
           </label>
         </div>
       {% endfor %}
@@ -64,9 +67,12 @@
     document.getElementById('porTrabajador').textContent = '$' + totalPersona.toFixed(2);
     document.getElementById('totalGrupo').textContent = '$' + (n * totalPersona).toFixed(2);
   }
+  const normalizar = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   buscar.addEventListener('input', () => {
+    const terminos = normalizar(buscar.value).trim().split(/\s+/).filter(Boolean);
     document.querySelectorAll('.tarjeta').forEach(el => {
-      el.style.display = el.dataset.nombre.includes(buscar.value.toLowerCase()) ? '' : 'none';
+      const nombre = normalizar(el.dataset.nombre);
+      el.style.display = terminos.every(t => nombre.includes(t)) ? '' : 'none';
     });
   });
   document.getElementById('todos').addEventListener('click', () => {

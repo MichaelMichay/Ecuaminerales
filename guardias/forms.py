@@ -3,6 +3,7 @@ from django.utils import timezone
 from .models import TipoActividad, RegistroActividad, GrupoTrabajo, ReclamoActividad
 from inventario.models import LugarConsumo
 from usuarios.models import Usuario
+from .presentacion import nombre_trabajador, orden_trabajadores
 
 
 class TipoActividadForm(forms.ModelForm):
@@ -34,7 +35,8 @@ class RegistroActividadForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['tipo_actividad'].queryset = TipoActividad.objects.filter(activo=True).order_by('nombre')
-        self.fields['usuario'].queryset = Usuario.objects.filter(is_active=True).order_by('last_name', 'first_name', 'pk')
+        self.fields['usuario'].queryset = Usuario.objects.filter(is_active=True).order_by(*orden_trabajadores(), 'pk')
+        self.fields['usuario'].label_from_instance = nombre_trabajador
 
     def clean_cantidad(self):
         cantidad = self.cleaned_data['cantidad']
@@ -54,7 +56,8 @@ class AsignacionRapidaForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['tipo_actividad'].queryset = TipoActividad.objects.filter(activo=True).order_by('nombre')
-        self.fields['trabajadores'].queryset = Usuario.objects.filter(is_active=True).order_by('last_name', 'first_name', 'pk')
+        self.fields['trabajadores'].queryset = Usuario.objects.filter(is_active=True).order_by(*orden_trabajadores(), 'pk')
+        self.fields['trabajadores'].label_from_instance = nombre_trabajador
 
 
 class GrupoTrabajoForm(forms.ModelForm):
@@ -69,7 +72,8 @@ class GrupoTrabajoForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['integrantes'].queryset = Usuario.objects.filter(is_active=True).order_by('last_name', 'first_name', 'pk')
+        self.fields['integrantes'].queryset = Usuario.objects.filter(is_active=True).order_by(*orden_trabajadores(), 'pk')
+        self.fields['integrantes'].label_from_instance = nombre_trabajador
 
 
 
@@ -124,6 +128,9 @@ class ReclamoForm(forms.ModelForm):
 
         self.fields['registro'].queryset = (
             queryset
-            .select_related('tipo_actividad', 'lugar')
+            .select_related('usuario', 'tipo_actividad', 'lugar')
             .order_by('-fecha', '-id')
+        )
+        self.fields['registro'].label_from_instance = (
+            lambda r: f'{nombre_trabajador(r.usuario)} - {r.tipo_actividad.nombre} - {r.fecha}'
         )
