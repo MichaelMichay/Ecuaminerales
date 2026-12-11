@@ -157,3 +157,6 @@ LOGGING = {
     'handlers': {'console': {'class': 'logging.StreamHandler'}},
     'loggers': {'django.request': {'handlers': ['console'], 'level': 'ERROR'}},
 }
+
+# Politica de activacion de cuentas.
+AUTHENTICATION_BACKENDS = ['usuarios.backends.EstadoUsuarioBackend']

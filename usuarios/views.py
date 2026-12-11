@@ -9,9 +9,9 @@ from django.contrib.auth import (
 )
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import models
+from django.db import models, transaction
 from django.http import HttpRequest
-from django.shortcuts import render, redirect
+from django.shortcuts import get_object_or_404, render, redirect
 
 from inventario.models import Insumo
 from despachos.models import OrdenTiro, Despacho
@@ -42,7 +42,7 @@ def login_view(request: HttpRequest):
             password=password
         )
 
-        if user is not None:
+        if user is not None and user.rol_id is not None:
 
             login(request, user)
             if user.rol.nombre_rol == 'Administrador':
@@ -230,6 +230,7 @@ def crear_usuario(request):
         if form.is_valid():
 
             usuario = form.save(commit=False)
+            usuario.is_active = usuario.estado
 
             password = form.cleaned_data['password']
             usuario.set_password(password)
@@ -267,14 +268,16 @@ def crear_usuario(request):
     })
 @login_required
 @rol_requerido(['Administrador'])
+@transaction.atomic
 def editar_usuario(request, id):
 
-    usuario = Usuario.objects.get(id=id)
+    usuario = get_object_or_404(Usuario, pk=id)
 
     if request.method == 'POST':
 
         rol_anterior = usuario.rol.nombre_rol if usuario.rol else 'Sin rol'
         estado_anterior = 'Activo' if usuario.estado else 'Inactivo'
+        activo_django_anterior = usuario.is_active
         correo_anterior = usuario.email
         telefono_anterior = usuario.telefono
 
@@ -292,12 +295,19 @@ def editar_usuario(request, id):
                 usuario_editado.set_password(nueva_password)
                 password_actualizada = True
 
+            # No reactivar una cuenta bloqueada por Django al editar otros datos.
+            if not usuario_editado.estado:
+                usuario_editado.is_active = False
+            elif estado_anterior == 'Inactivo':
+                usuario_editado.is_active = True
             usuario_editado.save()
 
             rol_nuevo = usuario_editado.rol.nombre_rol if usuario_editado.rol else 'Sin rol'
             estado_nuevo = 'Activo' if usuario_editado.estado else 'Inactivo'
 
             cambios = []
+            if activo_django_anterior != usuario_editado.is_active:
+                cambios.append(f'Activación Django: {activo_django_anterior} → {usuario_editado.is_active}')
 
             if correo_anterior != usuario_editado.email:
                 cambios.append(
