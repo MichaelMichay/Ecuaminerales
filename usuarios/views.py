@@ -193,7 +193,7 @@ def logout_view(request: HttpRequest):
 def lista_usuarios(request):
     buscar = request.GET.get('buscar')
 
-    usuarios = Usuario.objects.all().order_by('last_name', 'first_name', 'pk')
+    usuarios = Usuario.objects.select_related('rol').order_by('last_name', 'first_name', 'pk')
 
     if buscar:
         from django.db.models import Q
