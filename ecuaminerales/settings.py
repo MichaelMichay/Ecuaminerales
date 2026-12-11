@@ -3,6 +3,7 @@ Django settings for ecuaminerales project.
 """
 import sys
 from pathlib import Path
+from ecuaminerales.secretos import cargar_clave_secreta
 
 # --- Dos rutas distintas cuando está empaquetado con PyInstaller ---
 if getattr(sys, 'frozen', False):
@@ -17,7 +18,7 @@ else:
     RESOURCE_DIR = BASE_DIR
 
 
-SECRET_KEY = 'django-insecure-__0@4(1ss+h^w9)2tnu6%uv)m0f_qhvoa5$#=lnxpcewq_)5&='
+SECRET_KEY = cargar_clave_secreta(BASE_DIR)
 
 DEBUG = False
 
