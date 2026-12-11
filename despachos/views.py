@@ -1,65 +1,94 @@
-import os
-import json
-from django.utils import timezone
-from django.utils.dateparse import parse_datetime
-from django.http import JsonResponse
-from decimal import Decimal, InvalidOperation
-from django.db import transaction, DatabaseError
-from io import BytesIO
-from datetime import datetime, timedelta
+"""Vistas de la aplicación despachos de ECUMINERALES.
 
+Organización: consultas y paneles, vistas de órdenes, operaciones de despacho,
+comprobantes PDF, reporte semanal y correcciones administrativas.
+Las reglas de negocio y los servicios existentes se conservan en sus módulos.
+"""
+
+# =====================================================================
+# 1. IMPORTACIONES
+# =====================================================================
+
+# Biblioteca estándar de Python.
+import json
+import os
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from io import BytesIO
+from xml.sax.saxutils import escape
+
+# Componentes de Django.
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import DatabaseError, transaction
 from django.db.models import Q
-from django.http import HttpResponse
-from django.shortcuts import render, redirect, get_object_or_404
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from django.views.decorators.http import require_http_methods, require_POST
 
-from django.http import HttpResponseForbidden
-from django.views.decorators.http import require_http_methods
-
-from polvorin.models import EntregaPolvorin
-
-from .servicios_anulacion import (
-    anular_despacho_con_reintegro,
-    ErrorAnulacionDespacho,
-)
-from inventario.models import LoteInsumo
-
-from .servicios_lotes import (
-    confirmar_despacho_por_lotes,
-    ErrorDespachoLotes,
-)
-
+# Generación de documentos PDF con ReportLab.
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.pagesizes import A4, letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfgen import canvas
-from reportlab.platypus import (
-    SimpleDocTemplate,
-    Table,
-    TableStyle,
-    Paragraph,
-)
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 
-from .models import (
-    OrdenTiro,
-    Despacho,
-    DetalleDespacho,
-    MaterialOrden,
-)
-from .forms import OrdenTiroForm
-
-from inventario.models import Insumo, MovimientoInventario
+# Modelos y permisos de otras aplicaciones del proyecto.
+from inventario.models import Insumo, LoteInsumo, MovimientoInventario
+from polvorin.models import EntregaPolvorin
 from reportes.models import Auditoria
-from usuarios.models import Usuario
 from usuarios.decorators import rol_requerido
-from xml.sax.saxutils import escape
+from usuarios.models import Usuario
+
+# Formularios, modelos y servicios propios de despachos.
+from .forms import OrdenTiroForm
+from .models import Despacho, DetalleDespacho, MaterialOrden, OrdenTiro
+from .servicios_anulacion import ErrorAnulacionDespacho, anular_despacho_con_reintegro
+from .servicios_lotes import ErrorDespachoLotes, confirmar_despacho_por_lotes
+
+
+# =====================================================================
+# 2. CONSTANTES Y CONFIGURACIÓN DEL REPORTE
+# =====================================================================
+
+
+# Colores y etiquetas del reporte semanal.
+COLOR_AZUL_MARCA = colors.HexColor('#243b80')
+COLOR_GRIS_GRUPO = colors.HexColor('#d9d9d9')
+COLOR_CREMA_GRUPO = colors.HexColor('#fdebd0')
+COLOR_VERDE_GRUPO = colors.HexColor('#d9ead3')
+COLOR_NARANJA_SALDO = colors.HexColor('#f5a623')
+COLOR_GRIS_CLARO_LABEL = colors.HexColor('#f2f2f2')
+
+DIAS_SEMANA = ['Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado', 'Domingo']
+TIPO_MOVIMIENTO_ENTRADA = 'ENTRADA'
+
+# Configuración heredada: se mantiene por compatibilidad con otros módulos.
+PRODUCTOS_EXPLOSIVOS = [
+    {'nombre_insumo': 'FULMINANTE', 'nombre': 'FULMINANTE', 'color': COLOR_GRIS_GRUPO},
+    {'nombre_insumo': 'RIODIN', 'nombre': 'RIODIN', 'color': COLOR_CREMA_GRUPO},
+    {'nombre_insumo': 'EMULNOR', 'nombre': 'EMULNOR', 'color': COLOR_CREMA_GRUPO},
+    {'nombre_insumo': 'MECHA_NEGRA', 'nombre': 'MECHA NEGRA', 'color': COLOR_VERDE_GRUPO},
+]
+
+# Mínimo de filas visuales del reporte por día; NO es un límite de consulta.
+MOVIMIENTOS_POR_DIA = 5
+
+
+# =====================================================================
+# 3. PANELES Y CONSULTAS
+# =====================================================================
+
+
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def panel_bodeguero(request):
+    """Muestra las órdenes pendientes y los materiales registrados de cada una."""
 
     ordenes = OrdenTiro.objects.filter(
         estado='PENDIENTE'
@@ -68,7 +97,6 @@ def panel_bodeguero(request):
     ordenes_materiales = []
 
     for orden in ordenes:
-
         materiales = MaterialOrden.objects.filter(
             orden_tiro=orden
         ).select_related('insumo')
@@ -89,58 +117,93 @@ def panel_bodeguero(request):
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
-def aprobar_orden_bodeguero(request, id):
+def ordenes_bodeguero(request):
+    """Presenta la vista heredada de órdenes pendientes del bodeguero."""
 
-    orden = get_object_or_404(
-        OrdenTiro,
-        pk=id
-    )
+    ordenes = OrdenTiro.objects.filter(
+        estado='PENDIENTE'
+    ).order_by('-fecha_orden')
 
-    if orden.estado not in ['PENDIENTE', 'APROBADA']:
-        messages.error(
-            request,
-            'Esta orden no está disponible para despachar.'
-        )
-        return redirect('panel_bodeguero')
+    ordenes_materiales = []
 
-    if Despacho.objects.filter(orden_tiro=orden).exists():
-        messages.error(
-            request,
-            'Esta orden ya tiene un despacho registrado.'
-        )
-        return redirect('panel_bodeguero')
+    for orden in ordenes:
+        materiales = calcular_materiales(orden.cantidad_tiros)
 
-    return redirect(
-        'confirmar_despacho_lotes',
-        orden_id=orden.id
-    )
+        ordenes_materiales.append({
+            'orden': orden,
+            'materiales': materiales
+        })
+
+    return render(request, 'despachos/ordenes_bodeguero.html', {
+        'ordenes_materiales': ordenes_materiales
+    })
+
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
-def rechazar_orden_bodeguero(request, id):
+def historial_bodeguero(request):
+    """Muestra todos los despachos al administrador o los propios al bodeguero."""
 
-    orden = OrdenTiro.objects.get(id=id)
+    if request.user.rol.nombre_rol == 'Administrador':
+        despachos = Despacho.objects.all().order_by('-fecha_despacho')
+    else:
+        despachos = Despacho.objects.filter(
+            bodeguero=request.user
+        ).order_by('-fecha_despacho')
 
-    orden.estado = 'RECHAZADA'
+    return render(request, 'despachos/historial_bodeguero.html', {
+        'despachos': despachos
+    })
 
-    orden.save()
 
-    Auditoria.objects.create(
-        usuario=request.user,
-        accion='RECHAZO DE ORDEN',
-        descripcion=f'Se rechazó la orden {orden.codigo_orden}.'
-    )
+@login_required
+@rol_requerido(['Administrador', 'Perforista'])
+def panel_perforista(request):
+    """Muestra los indicadores y las cinco órdenes más recientes del usuario."""
 
-    messages.warning(
-        request,
-        'Orden rechazada correctamente.'
-    )
+    ordenes = OrdenTiro.objects.filter(
+        perforista=request.user
+    ).order_by('-fecha_orden')
 
-    return redirect('panel_bodeguero')
+    total_ordenes = ordenes.count()
+    pendientes = ordenes.filter(estado='PENDIENTE').count()
+    despachadas = ordenes.filter(estado='DESPACHADA').count()
+    rechazadas = ordenes.filter(estado='RECHAZADA').count()
+
+    ultimas_ordenes = ordenes[:5]
+
+    return render(request, 'despachos/panel_perforista.html', {
+        'total_ordenes': total_ordenes,
+        'pendientes': pendientes,
+        'despachadas': despachadas,
+        'rechazadas': rechazadas,
+        'ultimas_ordenes': ultimas_ordenes
+    })
+
+
+@login_required
+@rol_requerido(['Administrador', 'Perforista'])
+def mis_ordenes_perforista(request):
+    """Lista y pagina las órdenes asociadas al usuario autenticado."""
+
+    ordenes = OrdenTiro.objects.filter(
+        perforista=request.user
+    ).order_by('-fecha_orden')
+
+    paginator = Paginator(ordenes, 10)
+    page_number = request.GET.get('page')
+    ordenes = paginator.get_page(page_number)
+
+    return render(request, 'despachos/mis_ordenes_perforista.html', {
+        'ordenes': ordenes,
+        'page_obj': ordenes
+    })
+
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero', 'Perforista'])
 def lista_ordenes(request):
+    """Lista las órdenes con filtros de código, estado y fechas; pagina el resultado."""
     buscar = request.GET.get('buscar')
     estado = request.GET.get('estado')
     fecha_inicio = request.GET.get('fecha_inicio')
@@ -172,7 +235,63 @@ def lista_ordenes(request):
         'fecha_fin': fecha_fin,
         'page_obj': ordenes
     })
+
+
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
+def lista_despachos(request):
+    """Consulta los despachos por intervalo de fechas y pagina los resultados."""
+    fecha_inicio = request.GET.get('fecha_inicio')
+    fecha_fin = request.GET.get('fecha_fin')
+
+    despachos = Despacho.objects.all().order_by('-fecha_despacho')
+
+    if fecha_inicio:
+        despachos = despachos.filter(fecha_despacho__date__gte=fecha_inicio)
+
+    if fecha_fin:
+        despachos = despachos.filter(fecha_despacho__date__lte=fecha_fin)
+
+    paginator = Paginator(despachos, 10)
+    page_number = request.GET.get('page')
+    despachos = paginator.get_page(page_number)
+
+    return render(request, 'despachos/lista_despachos.html', {
+        'despachos': despachos,
+        'fecha_inicio': fecha_inicio,
+        'fecha_fin': fecha_fin,
+        'page_obj': despachos
+    })
+
+
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
+def detalle_despacho(request, id):
+    """Muestra la cabecera de un despacho y sus detalles asociados."""
+
+    despacho = get_object_or_404(Despacho, id=id)
+
+    detalles = DetalleDespacho.objects.filter(
+        despacho=despacho
+    )
+
+    return render(
+        request,
+        'despachos/detalle_despacho.html',
+        {
+            'despacho': despacho,
+            'detalles': detalles
+        }
+    )
+
+
+# =====================================================================
+# 4. GESTIÓN DE ÓRDENES
+# =====================================================================
+
+
 def calcular_materiales(cantidad_tiros, metros_mecha=1.8):
+    """Función auxiliar heredada que devuelve los valores utilizados por la vista antigua. Se conserva sin modificar."""
 
     dinamita = cantidad_tiros * 1
 
@@ -190,10 +309,10 @@ def calcular_materiales(cantidad_tiros, metros_mecha=1.8):
     }
 
 
-
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero', 'Perforista'])
 def crear_orden(request):
+    """Procesa el formulario de orden y conserva el flujo de registro y auditoría existente."""
 
     rol_actual = request.user.rol.nombre_rol
 
@@ -220,7 +339,6 @@ def crear_orden(request):
     # ==========================================
 
     if request.method == 'POST':
-
         data = request.POST.copy()
 
         # --------------------------------------
@@ -228,7 +346,6 @@ def crear_orden(request):
         # --------------------------------------
 
         if rol_actual == 'Perforista':
-
             data['perforista'] = request.user.id
 
             bodeguero = Usuario.objects.filter(
@@ -237,7 +354,6 @@ def crear_orden(request):
             ).order_by('id').first()
 
             if bodeguero is None:
-
                 messages.error(
                     request,
                     'No existe un bodeguero activo '
@@ -259,23 +375,19 @@ def crear_orden(request):
         )
 
         if fecha_orden_raw:
-
             try:
-
                 fecha_parseada = datetime.strptime(
                     fecha_orden_raw,
                     '%Y-%m-%dT%H:%M'
                 )
 
                 if timezone.is_naive(fecha_parseada):
-
                     fecha_parseada = timezone.make_aware(
                         fecha_parseada,
                         timezone.get_current_timezone()
                     )
 
                 if fecha_parseada > timezone.now():
-
                     messages.error(
                         request,
                         'La fecha de la orden '
@@ -287,7 +399,6 @@ def crear_orden(request):
                 fecha_orden_valor = fecha_parseada
 
             except ValueError:
-
                 messages.error(
                     request,
                     'El formato de fecha no es válido.'
@@ -302,7 +413,6 @@ def crear_orden(request):
         form_orden = OrdenTiroForm(data)
 
         if form_orden.is_valid():
-
             orden = form_orden.save(commit=False)
 
             orden.estado = 'PENDIENTE'
@@ -319,7 +429,6 @@ def crear_orden(request):
             )
 
             if cantidad_tiros <= 0 or metros_mecha <= 0:
-
                 messages.error(
                     request,
                     'La cantidad de tiros y los '
@@ -328,7 +437,6 @@ def crear_orden(request):
                 )
 
             else:
-
                 # ==============================
                 # SELECCIÓN DE PRODUCTOS
                 # ==============================
@@ -396,7 +504,6 @@ def crear_orden(request):
                     )
 
                 if errores:
-
                     messages.error(
                         request,
                         'No se pudo crear la orden: '
@@ -404,7 +511,6 @@ def crear_orden(request):
                     )
 
                 else:
-
                     # ==========================
                     # CALCULAR CANTIDADES
                     # ==========================
@@ -451,11 +557,9 @@ def crear_orden(request):
                     # ==========================
 
                     with transaction.atomic():
-
                         orden.save()
 
                         for insumo, cantidad in materiales_orden:
-
                             MaterialOrden.objects.create(
                                 orden_tiro=orden,
                                 insumo=insumo,
@@ -493,7 +597,6 @@ def crear_orden(request):
                     )
 
                     if rol_actual == 'Perforista':
-
                         return redirect(
                             'mis_ordenes_perforista'
                         )
@@ -501,7 +604,6 @@ def crear_orden(request):
                     return redirect('ordenes')
 
         else:
-
             messages.error(
                 request,
                 'No se pudo crear la orden. '
@@ -509,7 +611,6 @@ def crear_orden(request):
             )
 
     else:
-
         form_orden = OrdenTiroForm()
 
     # ==========================================
@@ -533,7 +634,6 @@ def crear_orden(request):
     # ==========================================
 
     if rol_actual == 'Perforista':
-
         return render(
             request,
             'despachos/crear_orden_perforista.html',
@@ -549,7 +649,249 @@ def crear_orden(request):
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
+def aprobar_orden_bodeguero(request, id):
+    """Comprueba el estado de la orden y redirige a la vista de confirmación."""
+
+    orden = get_object_or_404(
+        OrdenTiro,
+        pk=id
+    )
+
+    if orden.estado not in ['PENDIENTE', 'APROBADA']:
+        messages.error(
+            request,
+            'Esta orden no está disponible para despachar.'
+        )
+        return redirect('panel_bodeguero')
+
+    if Despacho.objects.filter(orden_tiro=orden).exists():
+        messages.error(
+            request,
+            'Esta orden ya tiene un despacho registrado.'
+        )
+        return redirect('panel_bodeguero')
+
+    return redirect(
+        'confirmar_despacho_lotes',
+        orden_id=orden.id
+    )
+
+
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
+def rechazar_orden_bodeguero(request, id):
+    """Registra el rechazo de una orden y deja constancia en la auditoría."""
+
+    orden = OrdenTiro.objects.get(id=id)
+
+    orden.estado = 'RECHAZADA'
+
+    orden.save()
+
+    Auditoria.objects.create(
+        usuario=request.user,
+        accion='RECHAZO DE ORDEN',
+        descripcion=f'Se rechazó la orden {orden.codigo_orden}.'
+    )
+
+    messages.warning(
+        request,
+        'Orden rechazada correctamente.'
+    )
+
+    return redirect('panel_bodeguero')
+
+
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
+def editar_materiales(request, orden_id):
+    """Procesa la edición de materiales pendientes mediante las validaciones y transacción existentes."""
+
+    orden = get_object_or_404(
+        OrdenTiro,
+        id=orden_id
+    )
+
+    # Solo se pueden modificar órdenes pendientes.
+    if (
+        orden.estado != 'PENDIENTE'
+        or Despacho.objects.filter(
+            orden_tiro=orden
+        ).exists()
+    ):
+        messages.error(
+            request,
+            'No puedes modificar esta orden porque '
+            'ya fue procesada o no está pendiente.'
+        )
+        return redirect('panel_bodeguero')
+
+    if request.method == 'POST':
+        try:
+            with transaction.atomic():
+                # Bloquear modificaciones concurrentes
+                # mediante una actualización condicionada.
+                actualizadas = OrdenTiro.objects.filter(
+                    id=orden_id,
+                    estado='PENDIENTE'
+                ).update(
+                    estado='PENDIENTE'
+                )
+
+                if actualizadas != 1:
+                    raise ValueError(
+                        'La orden ya no está pendiente.'
+                    )
+
+                if Despacho.objects.filter(
+                    orden_tiro_id=orden_id
+                ).exists():
+                    raise ValueError(
+                        'La orden ya tiene un despacho.'
+                    )
+
+                materiales = list(
+                    MaterialOrden.objects.filter(
+                        orden_tiro_id=orden_id
+                    ).order_by('id')
+                )
+
+                if not materiales:
+                    raise ValueError(
+                        'La orden no contiene materiales.'
+                    )
+
+                # Validar todos los datos antes de guardar.
+                for material in materiales:
+                    nueva_cantidad = request.POST.get(
+                        f'material_{material.id}'
+                    )
+
+                    nuevo_insumo = request.POST.get(
+                        f'insumo_{material.id}'
+                    )
+
+                    if (
+                        nueva_cantidad is not None
+                        and nueva_cantidad.strip()
+                    ):
+                        cantidad = Decimal(
+                            nueva_cantidad.strip().replace(
+                                ',', '.'
+                            )
+                        )
+
+                        if (
+                            not cantidad.is_finite()
+                            or cantidad <= 0
+                            or cantidad > Decimal('99999999.99')
+                            or cantidad != cantidad.quantize(
+                                Decimal('0.01')
+                            )
+                        ):
+                            raise ValueError(
+                                'Cantidad inválida para '
+                                f'el material {material.id}.'
+                            )
+
+                        material.cantidad = cantidad
+
+                    if (
+                        nuevo_insumo is not None
+                        and nuevo_insumo.strip()
+                    ):
+                        try:
+                            insumo_id = int(nuevo_insumo)
+                        except (ValueError, TypeError):
+                            raise ValueError(
+                                'Selecciona un producto válido.'
+                            )
+
+                        insumo = Insumo.objects.filter(
+                            id=insumo_id,
+                            estado=True
+                        ).first()
+
+                        if insumo is None:
+                            raise ValueError(
+                                'El producto seleccionado '
+                                'no existe o está inactivo.'
+                            )
+
+                        material.insumo = insumo
+
+                # Guardar solamente después de validar.
+                for material in materiales:
+                    material.save(
+                        update_fields=[
+                            'cantidad',
+                            'insumo'
+                        ]
+                    )
+
+                Auditoria.objects.create(
+                    usuario=request.user,
+                    accion='EDICIÓN DE MATERIALES',
+                    descripcion=(
+                        'Se actualizaron los materiales '
+                        f'de la orden {orden.codigo_orden}.'
+                    )
+                )
+
+            messages.success(
+                request,
+                'Los materiales de la orden se '
+                'actualizaron correctamente.'
+            )
+
+            return redirect('panel_bodeguero')
+
+        except (ValueError, InvalidOperation) as error:
+            messages.error(
+                request,
+                f'No se pudieron guardar los cambios: {error}'
+            )
+
+        except DatabaseError:
+            messages.error(
+                request,
+                'No se pudieron guardar los cambios '
+                'por un problema de base de datos.'
+            )
+
+    # Mostrar el formulario de edición.
+    materiales = MaterialOrden.objects.filter(
+        orden_tiro=orden
+    ).select_related(
+        'insumo'
+    )
+
+    insumos = Insumo.objects.filter(
+        estado=True
+    ).order_by(
+        'nombre_insumo'
+    )
+
+    return render(
+        request,
+        'despachos/editar_materiales.html',
+        {
+            'orden': orden,
+            'materiales': materiales,
+            'insumos': insumos
+        }
+    )
+
+
+# =====================================================================
+# 5. VISTAS DE DESPACHO
+# =====================================================================
+
+
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
 def despachar_orden(request, id):
+    """Comprueba si la orden está disponible y redirige a la confirmación existente."""
 
     orden = get_object_or_404(
         OrdenTiro,
@@ -579,6 +921,7 @@ def despachar_orden(request, id):
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def confirmar_despacho_lotes(request, orden_id):
+    """Presenta el formulario de confirmación y delega la operación al servicio existente."""
 
     orden = get_object_or_404(
         OrdenTiro,
@@ -614,7 +957,6 @@ def confirmar_despacho_lotes(request, orden_id):
     asignaciones = []
 
     for material in materiales:
-
         lotes = LoteInsumo.objects.filter(
             insumo_id=material.insumo_id,
             activo=True,
@@ -625,7 +967,6 @@ def confirmar_despacho_lotes(request, orden_id):
         opciones_lotes = []
 
         for lote in lotes:
-
             nombre_campo = (
                 f'cantidad_{material.id}_{lote.id}'
             )
@@ -633,7 +974,6 @@ def confirmar_despacho_lotes(request, orden_id):
             valor = ''
 
             if request.method == 'POST':
-
                 valor = request.POST.get(
                     nombre_campo, ''
                 ).strip()
@@ -664,7 +1004,6 @@ def confirmar_despacho_lotes(request, orden_id):
         })
 
     if request.method == 'POST':
-
         try:
             despacho = confirmar_despacho_por_lotes(
                 orden_id=orden.id,
@@ -681,14 +1020,12 @@ def confirmar_despacho_lotes(request, orden_id):
             return redirect('panel_bodeguero')
 
         except ErrorDespachoLotes as error:
-
             messages.error(
                 request,
                 str(error)
             )
 
         except DatabaseError:
-
             messages.error(
                 request,
                 'No se pudo completar el despacho '
@@ -705,54 +1042,18 @@ def confirmar_despacho_lotes(request, orden_id):
         }
     )
 
-@login_required
-@rol_requerido(['Administrador', 'Bodeguero'])
-def lista_despachos(request):
-    fecha_inicio = request.GET.get('fecha_inicio')
-    fecha_fin = request.GET.get('fecha_fin')
 
-    despachos = Despacho.objects.all().order_by('-fecha_despacho')
+# =====================================================================
+# 6. DOCUMENTOS PDF
+# =====================================================================
 
-    if fecha_inicio:
-        despachos = despachos.filter(fecha_despacho__date__gte=fecha_inicio)
-
-    if fecha_fin:
-        despachos = despachos.filter(fecha_despacho__date__lte=fecha_fin)
-
-    paginator = Paginator(despachos, 10)
-    page_number = request.GET.get('page')
-    despachos = paginator.get_page(page_number)
-
-    return render(request, 'despachos/lista_despachos.html', {
-        'despachos': despachos,
-        'fecha_inicio': fecha_inicio,
-        'fecha_fin': fecha_fin,
-        'page_obj': despachos
-    })
-@login_required
-@rol_requerido(['Administrador', 'Bodeguero'])
-def detalle_despacho(request, id):
-
-    despacho = Despacho.objects.get(id=id)
-
-    detalles = DetalleDespacho.objects.filter(
-        despacho=despacho
-    )
-
-    return render(
-        request,
-        'despachos/detalle_despacho.html',
-        {
-            'despacho': despacho,
-            'detalles': detalles
-        }
-    )
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def comprobante_despacho_pdf(request, id):
+    """Construye el comprobante PDF con encabezado, detalle, observaciones y firmas."""
 
-    despacho = Despacho.objects.get(id=id)
+    despacho = get_object_or_404(Despacho, id=id)
 
     detalles = DetalleDespacho.objects.filter(
         despacho=despacho
@@ -768,7 +1069,7 @@ def comprobante_despacho_pdf(request, id):
     width, height = letter
 
     def encabezado():
-
+        """Dibuja el encabezado corporativo de la página."""
         logo_path = os.path.join(
             settings.BASE_DIR,
             'static',
@@ -793,7 +1094,7 @@ def comprobante_despacho_pdf(request, id):
         p.drawCentredString(
             width / 2,
             height - 45,
-            'ECUAMINERALES S.A.'
+            'ECUMINERALES S.A.'
         )
 
         p.setFillColor(colors.black)
@@ -834,7 +1135,7 @@ def comprobante_despacho_pdf(request, id):
         p.line(40, height - 130, width - 40, height - 130)
 
     def pie_pagina():
-
+        """Dibuja el pie corporativo y la numeración."""
         p.setFont('Helvetica', 8)
         p.setFillColor(colors.grey)
 
@@ -940,7 +1241,6 @@ def comprobante_despacho_pdf(request, id):
     contador = 0
 
     for detalle in detalles:
-
         if contador % 2 == 0:
             p.setFillColor(colors.HexColor('#f2f4f8'))
             p.rect(40, y - 5, width - 80, 20, fill=True, stroke=False)
@@ -1015,8 +1315,10 @@ def comprobante_despacho_pdf(request, id):
 
     return response
 
+
 @login_required
 def reporte_ordenes_pdf(request):
+    """Genera el PDF histórico de órdenes con encabezados y numeración por página."""
 
     response = HttpResponse(content_type='application/pdf')
     response['Content-Disposition'] = 'attachment; filename="reporte_ordenes.pdf"'
@@ -1027,7 +1329,7 @@ def reporte_ordenes_pdf(request):
     ordenes = OrdenTiro.objects.all().order_by('-fecha_orden')
 
     def encabezado():
-
+        """Dibuja el encabezado corporativo de la página."""
         logo_path = os.path.join(
             settings.BASE_DIR,
             'static',
@@ -1093,7 +1395,7 @@ def reporte_ordenes_pdf(request):
         p.line(40, height - 130, width - 40, height - 130)
 
     def cabecera_tabla(y):
-
+        """Dibuja los títulos de las columnas de la tabla."""
         p.setFillColor(colors.HexColor('#243b80'))
         p.rect(40, y - 6, width - 80, 22, fill=True, stroke=False)
 
@@ -1109,7 +1411,7 @@ def reporte_ordenes_pdf(request):
         p.setFillColor(colors.black)
 
     def pie_pagina():
-
+        """Dibuja el pie corporativo y la numeración."""
         p.setFont('Helvetica', 8)
         p.setFillColor(colors.grey)
 
@@ -1134,7 +1436,6 @@ def reporte_ordenes_pdf(request):
     contador = 0
 
     for orden in ordenes:
-
         if contador % 2 == 0:
             p.setFillColor(colors.HexColor('#f2f4f8'))
             p.rect(40, y - 5, width - 80, 20, fill=True, stroke=False)
@@ -1173,7 +1474,6 @@ def reporte_ordenes_pdf(request):
         contador += 1
 
         if y < 80:
-
             pie_pagina()
             p.showPage()
 
@@ -1191,53 +1491,31 @@ def reporte_ordenes_pdf(request):
     return response
 
 
-COLOR_AZUL_MARCA = colors.HexColor('#243b80')   # color corporativo ya usado en tu sistema
-COLOR_GRIS_GRUPO = colors.HexColor('#d9d9d9')   # FULMINANTE 
-COLOR_CREMA_GRUPO = colors.HexColor('#fdebd0')  # DINAMITA
-COLOR_VERDE_GRUPO = colors.HexColor('#d9ead3')  # MECHA LENTA
-COLOR_NARANJA_SALDO = colors.HexColor('#f5a623')  # columna SALDO destacada
-COLOR_GRIS_CLARO_LABEL = colors.HexColor('#f2f2f2')
-
-DIAS_SEMANA = ['Lunes', 'Martes', 'Miercoles', 'Jueves', 'Viernes', 'Sabado', 'Domingo']
+# =====================================================================
+# 7. REPORTE SEMANAL: FUNCIONES AUXILIARES
+# =====================================================================
 
 
-TIPO_MOVIMIENTO_ENTRADA = 'ENTRADA'
+def _fmt(valor):
+    """Formatea un valor numérico con separadores locales y deja en blanco los valores None."""
+    if valor is None:
+        return ''
+    return f'{valor:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
 
 
-PRODUCTOS_EXPLOSIVOS = [
-    {
-        'nombre_insumo': 'FULMINANTE',
-        'nombre': 'FULMINANTE',
-        'color': COLOR_GRIS_GRUPO,
-    },
-    {
-            'nombre_insumo': 'RIODIN',
-            'nombre': 'RIODIN',
-            'color': COLOR_CREMA_GRUPO,
-        },
-    {
-        'nombre_insumo': 'EMULNOR',
-        'nombre': 'EMULNOR',
-        'color': COLOR_CREMA_GRUPO,
-    },
-    {
-        'nombre_insumo': 'MECHA_NEGRA',
-        'nombre': 'MECHA NEGRA',
-        'color': COLOR_VERDE_GRUPO,
-    },
-    
-    
-   
-]
+def _lunes_de_la_semana(fecha_referencia):
+    """Devuelve la fecha del lunes correspondiente a la semana de referencia."""
+    return fecha_referencia - timedelta(days=fecha_referencia.weekday())
 
-MOVIMIENTOS_POR_DIA = 7  
 
 def obtener_datos_producto_dia(producto_id, fecha_dia):
+    """Lee todos los movimientos históricos de un producto para una fecha y prepara las filas del reporte. No modifica el inventario."""
     movimientos_qs = MovimientoInventario.objects.filter(
         insumo_id=producto_id,
         fecha_movimiento__date=fecha_dia,
-    ).order_by('fecha_movimiento', 'id')[:MOVIMIENTOS_POR_DIA]
+    ).order_by('fecha_movimiento', 'id')
 
+    # Recorrer todos los registros sin truncar la consulta.
     movimientos = []
     saldo_final = None
     egreso_total = Decimal('0')
@@ -1265,6 +1543,7 @@ def obtener_datos_producto_dia(producto_id, fecha_dia):
 
         saldo_final = mov.stock_actual
 
+    # Completar con celdas vacías únicamente si hay menos filas que el mínimo.
     while len(movimientos) < MOVIMIENTOS_POR_DIA:
         movimientos.append({
             'egreso': None,
@@ -1282,6 +1561,7 @@ def obtener_datos_producto_dia(producto_id, fecha_dia):
 
 
 def obtener_saldo_inicial_semana(producto_id, lunes_de_la_semana):
+    """Obtiene el saldo histórico anterior al lunes o, si no existe, el saldo inicial del primer movimiento posterior."""
     ultimo_anterior = MovimientoInventario.objects.filter(
         insumo_id=producto_id,
         fecha_movimiento__date__lt=lunes_de_la_semana,
@@ -1297,26 +1577,40 @@ def obtener_saldo_inicial_semana(producto_id, lunes_de_la_semana):
 
     return primero_semana.stock_anterior if primero_semana else None
 
-def _fmt(valor):
-    """Formatea un valor numérico o deja la celda en blanco si es None."""
-    if valor is None:
-        return ''
-    return f'{valor:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
+
+# =====================================================================
+# 8. REPORTE SEMANAL: VISTAS
+# =====================================================================
 
 
-def _lunes_de_la_semana(fecha_referencia):
-    """Devuelve el lunes de la semana ISO que contiene fecha_referencia."""
-    return fecha_referencia - timedelta(days=fecha_referencia.weekday())
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero'])
+def seleccionar_reporte_semanal(request):
+    """Presenta los productos activos agrupados por categoría y la fecha del reporte."""
+    insumos = Insumo.objects.filter(
+        estado=True
+    ).select_related(
+        'categoria'
+    ).order_by(
+        'categoria__nombre_categoria',
+        'nombre_insumo'
+    )
 
+    fecha = request.GET.get('fecha')
 
+    if not fecha:
+        fecha = timezone.localtime(timezone.now()).date().isoformat()
 
-# ---------------------------------------------------------------------
-# VISTA PRINCIPAL
-# ---------------------------------------------------------------------
+    return render(request, 'despachos/seleccionar_reporte_semanal.html', {
+        'insumos': insumos,
+        'fecha': fecha,
+    })
+
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
 def reporte_despachos_pdf(request):
+    """Genera el reporte semanal histórico en PDF con productos seleccionados, filas variables por día y resumen de saldos."""
     # =====================================================
     # 1. OBTENER PRODUCTOS SELECCIONADOS
     # =====================================================
@@ -1356,7 +1650,6 @@ def reporte_despachos_pdf(request):
             'No se encontraron productos válidos para generar el reporte.'
         )
         return redirect('seleccionar_reporte_semanal')
-  
 
     # =====================================================
     # 2. OBTENER FECHA Y SEMANA
@@ -1399,14 +1692,14 @@ def reporte_despachos_pdf(request):
 
     doc = SimpleDocTemplate(
         buffer,
-        pagesize=letter,
+        pagesize=A4,
         leftMargin=20,
         rightMargin=20,
         topMargin=24,
         bottomMargin=24
     )
 
-    ancho_total = letter[0] - doc.leftMargin - doc.rightMargin
+    ancho_total = A4[0] - doc.leftMargin - doc.rightMargin
 
     styles = getSampleStyleSheet()
 
@@ -1462,7 +1755,7 @@ def reporte_despachos_pdf(request):
     # 4. GENERAR PRODUCTOS DINÁMICAMENTE
     # =====================================================
 
-    PALETA_CATEGORIAS = [
+    paleta_categorias = [
         COLOR_GRIS_GRUPO,
         COLOR_CREMA_GRUPO,
         COLOR_VERDE_GRUPO,
@@ -1475,23 +1768,21 @@ def reporte_despachos_pdf(request):
 
     colores_categoria = {}
 
-    PRODUCTOS_EXPLOSIVOS = []
+    productos_reporte = []
 
     for insumo in insumos:
-
         categoria_id = insumo.categoria_id
 
         if categoria_id not in colores_categoria:
-
             indice_color = (
-                len(colores_categoria) % len(PALETA_CATEGORIAS)
+                len(colores_categoria) % len(paleta_categorias)
             )
 
             colores_categoria[categoria_id] = (
-                PALETA_CATEGORIAS[indice_color]
+                paleta_categorias[indice_color]
             )
 
-        PRODUCTOS_EXPLOSIVOS.append({
+        productos_reporte.append({
             'id': insumo.id,
             'nombre_insumo': insumo.nombre_insumo,
             'nombre': insumo.nombre_insumo,
@@ -1502,7 +1793,7 @@ def reporte_despachos_pdf(request):
     # 5. CONFIGURAR COLUMNAS
     # =====================================================
 
-    n_grupos = len(PRODUCTOS_EXPLOSIVOS)
+    n_grupos = len(productos_reporte)
 
     n_columnas = 1 + n_grupos * 3
 
@@ -1534,8 +1825,7 @@ def reporte_despachos_pdf(request):
 
     fila0 = ['']
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         nombre_seguro = escape(producto['nombre'])
 
         fila0 += [
@@ -1548,8 +1838,7 @@ def reporte_despachos_pdf(request):
 
     col_inicio = 1
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         col_fin = col_inicio + 2
 
         estilos_tabla.append(
@@ -1573,8 +1862,7 @@ def reporte_despachos_pdf(request):
 
     fila1 = ['']
 
-    for _ in PRODUCTOS_EXPLOSIVOS:
-
+    for _ in productos_reporte:
         fila1 += [
             Paragraph('EGRESO', estilo_celda_bold),
             Paragraph('INGRESO', estilo_celda_bold),
@@ -1585,8 +1873,7 @@ def reporte_despachos_pdf(request):
 
     col_inicio = 1
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         estilos_tabla.append(
             (
                 'BACKGROUND',
@@ -1621,7 +1908,7 @@ def reporte_despachos_pdf(request):
             'saldo_final': None
         }
 
-        for producto in PRODUCTOS_EXPLOSIVOS
+        for producto in productos_reporte
     }
 
     # =====================================================
@@ -1630,8 +1917,7 @@ def reporte_despachos_pdf(request):
 
     fila2 = ['']
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         saldo_inicial_semana = obtener_saldo_inicial_semana(
             producto['id'],
             lunes
@@ -1654,8 +1940,7 @@ def reporte_despachos_pdf(request):
 
     col_inicio = 1
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         estilos_tabla.append(
             (
                 'BACKGROUND',
@@ -1686,7 +1971,6 @@ def reporte_despachos_pdf(request):
         DIAS_SEMANA,
         fechas_semana
     ):
-
         fila_actual += 1
 
         texto_fecha = (
@@ -1726,12 +2010,11 @@ def reporte_despachos_pdf(request):
                 fecha_dia
             )
 
-            for producto in PRODUCTOS_EXPLOSIVOS
+            for producto in productos_reporte
         }
 
         # Actualizar acumulados
-        for producto in PRODUCTOS_EXPLOSIVOS:
-
+        for producto in productos_reporte:
             datos_dia = datos_por_producto[
                 producto['id']
             ]
@@ -1749,14 +2032,16 @@ def reporte_despachos_pdf(request):
             )
 
             if datos_dia['saldo_final'] is not None:
-
                 acumulado['saldo_final'] = (
                     datos_dia['saldo_final']
                 )
 
-        # Generar las siete filas de movimientos
-        for i in range(MOVIMIENTOS_POR_DIA):
-
+        # Generar al menos siete filas y ampliar según los registros del día.
+        filas_dia = max(
+            len(datos['movimientos'])
+            for datos in datos_por_producto.values()
+        )
+        for i in range(filas_dia):
             fila_actual += 1
 
             fila = [
@@ -1766,11 +2051,13 @@ def reporte_despachos_pdf(request):
                 )
             ]
 
-            for producto in PRODUCTOS_EXPLOSIVOS:
-
-                mov = datos_por_producto[
-                    producto['id']
-                ]['movimientos'][i]
+            for producto in productos_reporte:
+                # Los productos con menos registros conservan celdas vacías.
+                movimientos = datos_por_producto[producto['id']]['movimientos']
+                mov = (
+                    movimientos[i] if i < len(movimientos)
+                    else {'egreso': None, 'ingreso': None, 'saldo': None}
+                )
 
                 fila += [
 
@@ -1794,8 +2081,7 @@ def reporte_despachos_pdf(request):
 
             col_inicio = 1
 
-            for producto in PRODUCTOS_EXPLOSIVOS:
-
+            for producto in productos_reporte:
                 estilos_tabla.append(
                     (
                         'BACKGROUND',
@@ -1822,8 +2108,7 @@ def reporte_despachos_pdf(request):
         Paragraph('SALDOS', estilo_celda_bold)
     ]
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         acumulado = acumulado_semana[
             producto['id']
         ]
@@ -1847,8 +2132,7 @@ def reporte_despachos_pdf(request):
 
     col_inicio = 1
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         estilos_tabla.append(
             (
                 'SPAN',
@@ -1890,8 +2174,7 @@ def reporte_despachos_pdf(request):
         )
     ]
 
-    for producto in PRODUCTOS_EXPLOSIVOS:
-
+    for producto in productos_reporte:
         acumulado = acumulado_semana[
             producto['id']
         ]
@@ -1928,7 +2211,8 @@ def reporte_despachos_pdf(request):
     tabla = Table(
         data,
         colWidths=anchos_columnas,
-        repeatRows=fila_header_repetir
+        repeatRows=fila_header_repetir,
+        splitByRow=1
     )
 
     tabla.setStyle(
@@ -1942,16 +2226,16 @@ def reporte_despachos_pdf(request):
     # =====================================================
 
     def pie_pagina(canvas_obj, doc_obj):
-
-        # Conserva aquí el contenido de tu función
-        # pie_pagina original: logo, información y numeración.
-
+        """Dibuja la identificación de la empresa y el número de página."""
         canvas_obj.saveState()
-
-        # IMPORTANTE:
-        # Si tu función original tenía logo, textos,
-        # líneas o numeración, coloca aquí ese mismo código.
-
+        canvas_obj.setFont('Helvetica', 7)
+        canvas_obj.setFillColor(colors.grey)
+        canvas_obj.drawString(doc_obj.leftMargin, 12, 'ECUMINERALES S.A.')
+        canvas_obj.drawRightString(
+            doc_obj.pagesize[0] - doc_obj.rightMargin,
+            12,
+            f'Página {doc_obj.page}',
+        )
         canvas_obj.restoreState()
 
     # =====================================================
@@ -1971,336 +2255,68 @@ def reporte_despachos_pdf(request):
     response.write(pdf_bytes)
 
     return response
-@login_required
-@rol_requerido(['Administrador', 'Bodeguero'])
-def seleccionar_reporte_semanal(request):
-    insumos = Insumo.objects.filter(
-        estado=True
-    ).select_related(
-        'categoria'
-    ).order_by(
-        'categoria__nombre_categoria',
-        'nombre_insumo'
-    )
 
-    fecha = request.GET.get('fecha')
 
-    if not fecha:
-        fecha = timezone.localtime(timezone.now()).date().isoformat()
-
-    return render(request, 'despachos/seleccionar_reporte_semanal.html', {
-        'insumos': insumos,
-        'fecha': fecha,
-    })
-
-@login_required
-@rol_requerido(['Administrador', 'Bodeguero'])
-def ordenes_bodeguero(request):
-
-    ordenes = OrdenTiro.objects.filter(
-        estado='PENDIENTE'
-    ).order_by('-fecha_orden')
-
-    ordenes_materiales = []
-
-    for orden in ordenes:
-        materiales = calcular_materiales(orden.cantidad_tiros)
-
-        ordenes_materiales.append({
-            'orden': orden,
-            'materiales': materiales
-        })
-
-    return render(request, 'despachos/ordenes_bodeguero.html', {
-        'ordenes_materiales': ordenes_materiales
-    })
+# =====================================================================
+# 9. CORRECCIONES ADMINISTRATIVAS
+# =====================================================================
 
 
 @login_required
 @rol_requerido(['Administrador', 'Bodeguero'])
-def historial_bodeguero(request):
-
-    if request.user.rol.nombre_rol == 'Administrador':
-        despachos = Despacho.objects.all().order_by('-fecha_despacho')
-    else:
-        despachos = Despacho.objects.filter(
-            bodeguero=request.user
-        ).order_by('-fecha_despacho')
-
-    return render(request, 'despachos/historial_bodeguero.html', {
-        'despachos': despachos
-    })
-@login_required
-@rol_requerido(['Administrador', 'Perforista'])
-def panel_perforista(request):
-
-    ordenes = OrdenTiro.objects.filter(
-        perforista=request.user
-    ).order_by('-fecha_orden')
-
-    total_ordenes = ordenes.count()
-    pendientes = ordenes.filter(estado='PENDIENTE').count()
-    despachadas = ordenes.filter(estado='DESPACHADA').count()
-    rechazadas = ordenes.filter(estado='RECHAZADA').count()
-
-    ultimas_ordenes = ordenes[:5]
-
-    return render(request, 'despachos/panel_perforista.html', {
-        'total_ordenes': total_ordenes,
-        'pendientes': pendientes,
-        'despachadas': despachadas,
-        'rechazadas': rechazadas,
-        'ultimas_ordenes': ultimas_ordenes
-    })
-@login_required
-@rol_requerido(['Administrador', 'Perforista'])
-def mis_ordenes_perforista(request):
-
-    ordenes = OrdenTiro.objects.filter(
-        perforista=request.user
-    ).order_by('-fecha_orden')
-
-    paginator = Paginator(ordenes, 10)
-    page_number = request.GET.get('page')
-    ordenes = paginator.get_page(page_number)
-
-    return render(request, 'despachos/mis_ordenes_perforista.html', {
-        'ordenes': ordenes,
-        'page_obj': ordenes
-    })
-@login_required
-@rol_requerido(['Administrador', 'Bodeguero'])
-
-
-@login_required
-@rol_requerido(['Administrador', 'Bodeguero'])
-def editar_materiales(request, orden_id):
-
-    orden = get_object_or_404(
-        OrdenTiro,
-        id=orden_id
-    )
-
-    # Solo se pueden modificar órdenes pendientes.
-    if (
-        orden.estado != 'PENDIENTE'
-        or Despacho.objects.filter(
-            orden_tiro=orden
-        ).exists()
-    ):
-        messages.error(
-            request,
-            'No puedes modificar esta orden porque '
-            'ya fue procesada o no está pendiente.'
-        )
-        return redirect('panel_bodeguero')
-
-    if request.method == 'POST':
-
-        try:
-            with transaction.atomic():
-
-                # Bloquear modificaciones concurrentes
-                # mediante una actualización condicionada.
-                actualizadas = OrdenTiro.objects.filter(
-                    id=orden_id,
-                    estado='PENDIENTE'
-                ).update(
-                    estado='PENDIENTE'
-                )
-
-                if actualizadas != 1:
-                    raise ValueError(
-                        'La orden ya no está pendiente.'
-                    )
-
-                if Despacho.objects.filter(
-                    orden_tiro_id=orden_id
-                ).exists():
-                    raise ValueError(
-                        'La orden ya tiene un despacho.'
-                    )
-
-                materiales = list(
-                    MaterialOrden.objects.filter(
-                        orden_tiro_id=orden_id
-                    ).order_by('id')
-                )
-
-                if not materiales:
-                    raise ValueError(
-                        'La orden no contiene materiales.'
-                    )
-
-                # Validar todos los datos antes de guardar.
-                for material in materiales:
-
-                    nueva_cantidad = request.POST.get(
-                        f'material_{material.id}'
-                    )
-
-                    nuevo_insumo = request.POST.get(
-                        f'insumo_{material.id}'
-                    )
-
-                    if (
-                        nueva_cantidad is not None
-                        and nueva_cantidad.strip()
-                    ):
-
-                        cantidad = Decimal(
-                            nueva_cantidad.strip().replace(
-                                ',', '.'
-                            )
-                        )
-
-                        if (
-                            not cantidad.is_finite()
-                            or cantidad <= 0
-                            or cantidad > Decimal('99999999.99')
-                            or cantidad != cantidad.quantize(
-                                Decimal('0.01')
-                            )
-                        ):
-                            raise ValueError(
-                                'Cantidad inválida para '
-                                f'el material {material.id}.'
-                            )
-
-                        material.cantidad = cantidad
-
-                    if (
-                        nuevo_insumo is not None
-                        and nuevo_insumo.strip()
-                    ):
-
-                        try:
-                            insumo_id = int(nuevo_insumo)
-                        except (ValueError, TypeError):
-                            raise ValueError(
-                                'Selecciona un producto válido.'
-                            )
-
-                        insumo = Insumo.objects.filter(
-                            id=insumo_id,
-                            estado=True
-                        ).first()
-
-                        if insumo is None:
-                            raise ValueError(
-                                'El producto seleccionado '
-                                'no existe o está inactivo.'
-                            )
-
-                        material.insumo = insumo
-
-                # Guardar solamente después de validar.
-                for material in materiales:
-                    material.save(
-                        update_fields=[
-                            'cantidad',
-                            'insumo'
-                        ]
-                    )
-
-                Auditoria.objects.create(
-                    usuario=request.user,
-                    accion='EDICIÓN DE MATERIALES',
-                    descripcion=(
-                        'Se actualizaron los materiales '
-                        f'de la orden {orden.codigo_orden}.'
-                    )
-                )
-
-            messages.success(
-                request,
-                'Los materiales de la orden se '
-                'actualizaron correctamente.'
-            )
-
-            return redirect('panel_bodeguero')
-
-        except (ValueError, InvalidOperation) as error:
-
-            messages.error(
-                request,
-                f'No se pudieron guardar los cambios: {error}'
-            )
-
-        except DatabaseError:
-
-            messages.error(
-                request,
-                'No se pudieron guardar los cambios '
-                'por un problema de base de datos.'
-            )
-
-    # Mostrar el formulario de edición.
-    materiales = MaterialOrden.objects.filter(
-        orden_tiro=orden
-    ).select_related(
-        'insumo'
-    )
-
-    insumos = Insumo.objects.filter(
-        estado=True
-    ).order_by(
-        'nombre_insumo'
-    )
-
-    return render(
-        request,
-        'despachos/editar_materiales.html',
-        {
-            'orden': orden,
-            'materiales': materiales,
-            'insumos': insumos
-        }
-    )
-
-from django.views.decorators.http import require_POST
-
-
-
-@login_required
 @require_POST
 def editar_fecha_despacho_ajax(request, despacho_id):
+    """Actualiza la fecha del despacho y de los movimientos vinculados en una sola transacción y registra la auditoría."""
+    # Validar el JSON y la fecha antes de realizar cualquier cambio.
     try:
-        despacho = get_object_or_404(Despacho, id=despacho_id)
         data = json.loads(request.body)
-        fecha = parse_datetime(data.get('fecha_despacho'))
-
-        if not fecha:
-            return JsonResponse({'success': False, 'error': 'Fecha inválida'})
-
+        fecha_raw = data.get('fecha_despacho') if isinstance(data, dict) else None
+        fecha = parse_datetime(fecha_raw) if isinstance(fecha_raw, str) else None
+        if fecha is None:
+            raise ValueError('Fecha inválida')
         if timezone.is_naive(fecha):
             fecha = timezone.make_aware(fecha, timezone.get_current_timezone())
+    except (ValueError, TypeError, OverflowError):
+        return JsonResponse({'success': False, 'error': 'Fecha inválida'})
 
-        despacho.fecha_despacho = fecha
-        despacho.save()
+    # Guardar la fecha y su auditoría de forma atómica.
+    try:
+        with transaction.atomic():
+            despacho = get_object_or_404(
+                Despacho.objects.select_for_update(), id=despacho_id
+            )
+            fecha_anterior = despacho.fecha_despacho
+            despacho.fecha_despacho = fecha
+            despacho.save(update_fields=['fecha_despacho'])
 
-        # PROPAGAR LA FECHA A LOS MOVIMIENTOS VINCULADOS
-        MovimientoInventario.objects.filter(despacho=despacho).update(
-            fecha_movimiento=fecha
-        )
+            MovimientoInventario.objects.filter(despacho=despacho).update(
+                fecha_movimiento=fecha
+            )
 
+            Auditoria.objects.create(
+                usuario=request.user,
+                accion='EDICIÓN DE FECHA',
+                descripcion=(
+                    f'Despacho #{despacho.pk}: fecha anterior {fecha_anterior}; '
+                    f'nueva fecha {fecha}.'
+                ),
+            )
+    except DatabaseError:
         return JsonResponse({
-            'success': True,
-            'fecha_formateada': timezone.localtime(fecha).strftime('%d/%m/%Y %H:%M')
+            'success': False,
+            'error': 'No se pudo actualizar la fecha por un problema de base de datos.',
         })
 
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)})
-    
+    return JsonResponse({
+        'success': True,
+        'fecha_formateada': timezone.localtime(fecha).strftime('%d/%m/%Y %H:%M'),
+    })
 
-# ==============================================
-# ANULACIÓN DOCUMENTADA DE DESPACHOS
-# ACCESO EXCLUSIVO DEL ADMINISTRADOR
-# ==============================================
 
 @login_required
 @require_http_methods(["GET", "POST"])
 def anular_despacho(request, despacho_id):
+    """Comprueba los permisos, presenta la información de anulación y delega la operación al servicio existente."""
 
     # ------------------------------------------
     # 1. VALIDAR PERMISOS
@@ -2379,7 +2395,6 @@ def anular_despacho(request, despacho_id):
     # ------------------------------------------
 
     if request.method == 'POST':
-
         motivo = request.POST.get(
             'motivo', ''
         ).strip()
@@ -2395,7 +2410,6 @@ def anular_despacho(request, despacho_id):
         )
 
         try:
-
             despacho_anulado = (
                 anular_despacho_con_reintegro(
                     despacho_id=despacho.pk,
@@ -2419,14 +2433,12 @@ def anular_despacho(request, despacho_id):
             return redirect('ordenes')
 
         except ErrorAnulacionDespacho as error:
-
             messages.error(
                 request,
                 str(error)
             )
 
         except DatabaseError:
-
             messages.error(
                 request,
                 'Ocurrió un problema de base de datos. '

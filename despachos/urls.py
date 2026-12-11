@@ -1,6 +1,6 @@
 from django.urls import path
 from . import views
-
+from .reportes.vistas import reporte_ordenes_personalizado
 urlpatterns = [
     path('', views.lista_ordenes, name='ordenes'),
     path('crear/', views.crear_orden, name='crear_orden'),
@@ -44,6 +44,11 @@ path(
     name='anular_despacho'
 ),
 
-
+# Reporte personalizado de órdenes históricas
+path(
+    'reportes/ordenes/personalizado/',
+    reporte_ordenes_personalizado,
+    name='reporte_ordenes_personalizado'
+),
     
 ]
