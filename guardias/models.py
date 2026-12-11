@@ -48,7 +48,7 @@ class RegistroActividad(models.Model):
         ('IMPUGNADA', 'Impugnada'),
         ('ANULADA', 'Anulada'),
     )
-    usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name='registros_actividad')
+    usuario = models.ForeignKey(Usuario, on_delete=models.PROTECT, related_name='registros_actividad')
     tipo_actividad = models.ForeignKey(TipoActividad, on_delete=models.PROTECT, related_name='registros')
     lugar = models.ForeignKey(LugarConsumo, on_delete=models.PROTECT, related_name='registros_actividad')
     fecha = models.DateField()
@@ -74,7 +74,7 @@ class LiquidacionMensual(models.Model):
         ('IMPUGNADA', 'Impugnada'),
         ('CERRADA', 'Cerrada'),
     )
-    usuario = models.ForeignKey(Usuario, on_delete=models.CASCADE, related_name='liquidaciones')
+    usuario = models.ForeignKey(Usuario, on_delete=models.PROTECT, related_name='liquidaciones')
     mes = models.PositiveIntegerField(validators=[MinValueValidator(1), MaxValueValidator(12)])
     anio = models.PositiveIntegerField()
     total_actividades = models.PositiveIntegerField(default=0)

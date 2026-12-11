@@ -482,29 +482,31 @@ def mi_perfil(request):
 @login_required
 @rol_requerido(['Administrador'])
 def eliminar_usuario(request, id):
+    from django.db import transaction
+    from django.http import HttpResponseNotAllowed
+    from django.shortcuts import get_object_or_404
 
-    usuario = Usuario.objects.get(id=id)
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
 
-    username = usuario.username
-    rol = usuario.rol.nombre_rol if usuario.rol else 'Sin rol'
-    correo = usuario.email
-
-    usuario.delete()
-
-    Auditoria.objects.create(
-        usuario=request.user,
-        accion='ELIMINACIÓN DE USUARIO',
-        descripcion=(
-            f'El administrador {request.user.username} eliminó el usuario '
-            f'{username} con rol {rol} y correo {correo}.'
+    with transaction.atomic():
+        usuario = get_object_or_404(Usuario.objects.select_for_update(), pk=id)
+        if (usuario.pk == request.user.pk or usuario.is_superuser
+                or getattr(usuario.rol, 'nombre_rol', None) == 'Administrador'):
+            messages.error(request, 'Esta cuenta administrativa no se puede desactivar desde esta acción.')
+            return redirect('usuarios')
+        if not usuario.estado and not usuario.is_active:
+            messages.info(request, 'El usuario ya está desactivado.')
+            return redirect('usuarios')
+        usuario.estado = False
+        usuario.is_active = False
+        usuario.save(update_fields=['estado', 'is_active'])
+        Auditoria.objects.create(
+            usuario=request.user,
+            accion='DESACTIVACIÓN DE USUARIO',
+            descripcion=f'Se desactivó el usuario {usuario.username} (ID {usuario.pk}). Se conserva su historial.',
         )
-    )
-
-    messages.success(
-        request,
-        'Usuario eliminado correctamente.'
-    )
-
+    messages.success(request, 'Usuario desactivado. Su historial se conserva.')
     return redirect('usuarios')
 @login_required
 @rol_requerido(['Administrador'])

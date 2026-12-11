@@ -59,8 +59,15 @@
                 <td>
                   <!-- Editar -->
                   <a href="{% url 'editar_usuario' usuario.id %}" class="btn btn-sm btn-warning" title="Editar usuario"><i class="bi bi-pencil-fill"></i></a>
-                  <!-- Eliminar -->
-                  <a href="{% url 'eliminar_usuario' usuario.id %}" class="btn btn-sm btn-danger" title="Eliminar usuario" onclick="confirmarEliminacion(event, this.href)"><i class="bi bi-trash-fill"></i></a>
+                  <!-- Desactivar -->
+                  {% if usuario.pk != request.user.pk and not usuario.is_superuser and usuario.rol.nombre_rol != 'Administrador' %}
+                  {% if usuario.estado or usuario.is_active %}
+                    <form method="post" action="{% url 'eliminar_usuario' usuario.id %}" class="d-inline" onsubmit="return confirm('¿Desactivar este usuario? Su historial se conservará.');">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-danger" title="Desactivar usuario" aria-label="Desactivar usuario"><i class="bi bi-person-x-fill"></i></button>
+                    </form>
+                  {% endif %}
+                  {% endif %}
                   <!-- Restablecer contraseña -->
                   <a href="{% url 'restablecer_password_usuario' usuario.id %}" class="btn btn-sm btn-secondary" title="Restablecer contraseña"><i class="bi bi-key-fill"></i></a>
                 </td>
@@ -105,24 +112,6 @@
   </div>
 
   <script>
-    function confirmarEliminacion(event, url) {
-      event.preventDefault()
-    
-      Swal.fire({
-        title: '¿Eliminar usuario?',
-        text: 'Esta acción no se puede deshacer.',
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonColor: '#d33',
-        cancelButtonColor: '#6c757d',
-        confirmButtonText: 'Sí, eliminar',
-        cancelButtonText: 'Cancelar'
-      }).then((result) => {
-        if (result.isConfirmed) {
-          window.location.href = url
-        }
-      })
-    }
-    
+
   </script>
 {% endblock %}
