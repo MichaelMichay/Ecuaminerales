@@ -1,5 +1,6 @@
 from django.urls import path
-
+from . import economia
+from . import integracion_economica
 from . import views
 
 app_name = 'locomotora'
@@ -13,4 +14,15 @@ urlpatterns = [
     path('administracion/origenes/', views.origenes, name='origenes'),
     path('administracion/origenes/<int:pk>/estado/', views.alternar_origen, name='alternar_origen'),
     path('salir/', views.salir, name='salir'),
+    path(
+    'administracion/preliquidacion/',
+    economia.preliquidacion,
+    name='preliquidacion'
+),
+   # Incorporación económica de producción validada.
+path(
+    'administracion/transferencia/',
+    integracion_economica.transferencia,
+    name='transferencia'
+), 
 ]

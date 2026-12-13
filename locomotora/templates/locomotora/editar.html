@@ -1,12 +1,30 @@
-{% extends 'locomotora/base_operador.html' %}
+{% extends 'base.html' %}
 {% block content %}
-<section class="card">
-    <h1>Corregir registro</h1>
-    <p>Registro del {{ registro.creado_en|date:'d/m/Y H:i' }}.</p>
-    <form method="post">{% csrf_token %}{{ form.non_field_errors }}
-        {% for campo in form.hidden_fields %}{{ campo }}{{ campo.errors }}{% endfor %}{% for campo in form.visible_fields %}{{ campo.label_tag }}{{ campo }}{{ campo.errors }}{% endfor %}
-        <button class="btn-full">Guardar cambios</button>
-    </form>
-    <a class="btn btn-outline btn-full" href="{% url 'locomotora:panel' %}?fecha={{ registro.fecha|date:'Y-m-d' }}">Cancelar</a>
-</section>
+<div class="container-fluid px-0 py-2">
+    <div class="row"><div class="col-12 col-lg-8 col-xl-6 mx-auto">
+        <section class="card shadow-sm">
+            <div class="card-body">
+                <h3 class="mb-2">Corregir registro</h3>
+                <p class="text-muted">Registro del {{ registro.creado_en|date:'d/m/Y H:i' }}.</p>
+                <form method="post">
+                    {% csrf_token %}
+                    {{ form.non_field_errors }}
+                    {% for campo in form.hidden_fields %}{{ campo }}{{ campo.errors }}{% endfor %}
+                    {% for campo in form.visible_fields %}
+                    <div class="mb-3">
+                        <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                        {{ campo }}
+                        {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
+                        {% for error in campo.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                    </div>
+                    {% endfor %}
+                    <div class="d-grid gap-2 d-sm-flex">
+                        <button type="submit" class="btn btn-primary btn-lg"><i class="bi bi-check-lg me-1"></i>Guardar cambios</button>
+                        <a class="btn btn-outline-secondary btn-lg" href="{% url 'locomotora:panel' %}?fecha={{ registro.fecha|date:'Y-m-d' }}">Cancelar</a>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </div></div>
+</div>
 {% endblock %}

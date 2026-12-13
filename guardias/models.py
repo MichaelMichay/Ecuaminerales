@@ -62,7 +62,18 @@ class RegistroActividad(models.Model):
     registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='actividades_registradas')
     confirmado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='actividades_confirmadas')
     fecha_confirmacion = models.DateTimeField(null=True, blank=True)
-
+# ==============================================
+# INTEGRACIÓN CON PRODUCCIÓN DE LOCOMOTORA
+# ==============================================
+    produccion_locomotora = models.OneToOneField(
+    'locomotora.RegistroProduccion',
+    on_delete=models.PROTECT,
+    null=True,
+    blank=True,
+    related_name='actividad_economica',
+    editable=False,
+    verbose_name='Producción de locomotora'
+    )
     def __str__(self):
         return f'{self.usuario.get_full_name()} - {self.tipo_actividad.nombre} - {self.fecha}'
 

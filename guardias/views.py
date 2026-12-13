@@ -27,6 +27,7 @@ from .models import (
 )
 from usuarios.models import Usuario
 from .presentacion import nombre_trabajador, orden_trabajadores
+from .control_locomotora import actividad_manual_reservada, produccion_sin_conciliar
 
 
 # El proyecto utiliza request.user.rol.nombre_rol.
@@ -111,6 +112,9 @@ def editar_actividad(request, id):
     actividad = get_object_or_404(TipoActividad, id=id)
     form = TipoActividadForm(request.POST or None, instance=actividad)
     if request.method == 'POST' and form.is_valid():
+        if 'unidad' in form.changed_data and RegistroActividad.objects.filter(tipo_actividad_id=id, produccion_locomotora__isnull=False).exists():
+            form.add_error('unidad', 'No se permite cambiar la unidad de una actividad vinculada a producción histórica.')
+            return render(request, 'guardias/editar_actividad.html', {'form': form, 'actividad': actividad})
         form.save()
         messages.success(request, 'Actividad actualizada correctamente. Los importes históricos no cambian.')
         return redirect('guardias_actividades')
@@ -209,7 +213,9 @@ def registrar_actividad(request):
     form = RegistroActividadForm(request.POST or None, initial=initial)
     if request.method == 'POST' and form.is_valid():
         registro = form.save(commit=False)
-        if liquidacion_existente(registro.usuario_id, registro.fecha):
+        if actividad_manual_reservada(registro.usuario, registro.tipo_actividad, registro.fecha):
+            form.add_error('tipo_actividad', 'La remuneración por vagones se incorpora desde locomotora.')
+        elif liquidacion_existente(registro.usuario_id, registro.fecha):
             form.add_error(None, 'Este trabajador ya tiene una liquidación generada para ese mes. No se pueden añadir actividades sin un ajuste formal.')
         elif conflictos_asistencia([registro.usuario_id], registro.fecha, registro.tipo_actividad):
             form.add_error('tipo_actividad', 'Existe una falta u otra actividad incompatible para esta fecha. Corrija o anule el registro anterior.')
@@ -258,7 +264,9 @@ def registro_rapido(request):
         ).exclude(estado='ANULADA').values_list('usuario__first_name', 'usuario__last_name'))
         bloqueados = [u.get_full_name() or str(u) for u in usuarios if liquidacion_existente(u.pk, fecha)]
         conflictos = conflictos_asistencia([u.pk for u in usuarios], fecha, actividad)
-        if bloqueados:
+        if any(actividad_manual_reservada(u, actividad, fecha) for u in usuarios):
+            form.add_error('trabajadores', 'La remuneración por vagones de locomotora se incorpora desde su módulo.')
+        elif bloqueados:
             form.add_error('trabajadores', 'Mes liquidado para: ' + ', '.join(bloqueados))
         elif conflictos:
             nombres = ', '.join(nombre_trabajador(u) for u in usuarios if u.pk in conflictos)
@@ -340,10 +348,14 @@ def procesar_registro(request, id):
         return redirect('guardias_registros')
     with transaction.atomic():
         registro = get_object_or_404(RegistroActividad.objects.select_for_update(), pk=id)
-        if liquidacion_existente(registro.usuario_id, registro.fecha):
+        if registro.produccion_locomotora_id:
+            messages.error(request, 'Actividad vinculada a producción: requiere revisión económica formal.')
+        elif liquidacion_existente(registro.usuario_id, registro.fecha):
             messages.error(request, 'No se puede modificar una actividad con liquidación generada.')
         elif registro.estado != 'PENDIENTE':
             messages.warning(request, 'Solo se pueden resolver registros pendientes.')
+        elif accion == 'CONFIRMADA' and actividad_manual_reservada(registro.usuario, registro.tipo_actividad, registro.fecha):
+            messages.error(request, 'Conciliar la actividad manual por vagones antes de confirmar.')
         elif accion == 'CONFIRMADA' and conflictos_asistencia([registro.usuario_id], registro.fecha, registro.tipo_actividad, registro.pk):
             messages.error(request, 'Existe una falta u otra actividad incompatible para esta fecha.')
         else:
@@ -364,7 +376,9 @@ def anular_registro(request, id):
     motivo = request.POST.get('motivo', '').strip()
     with transaction.atomic():
         registro = get_object_or_404(RegistroActividad.objects.select_for_update(), pk=id)
-        if not motivo or len(motivo) > 1000:
+        if registro.produccion_locomotora_id:
+            messages.error(request, 'Actividad vinculada a producción: requiere revisión económica formal.')
+        elif not motivo or len(motivo) > 1000:
             messages.error(request, 'Indique un motivo de anulacion de hasta 1000 caracteres.')
         elif liquidacion_existente(registro.usuario_id, registro.fecha):
             messages.error(request, 'No se puede anular una actividad con liquidacion generada.')
@@ -383,6 +397,9 @@ def anular_registro(request, id):
 @transaction.atomic
 def editar_registro(request, id):
     registro = get_object_or_404(RegistroActividad, pk=id)
+    if registro.produccion_locomotora_id:
+        messages.error(request, 'Actividad vinculada a producción: no se modifica desde guardias.')
+        return redirect(f"{reverse('guardias_registros')}?fecha={registro.fecha}")
     if registro.estado == 'ANULADA':
         messages.error(request, 'No se permite editar una actividad anulada.')
         return redirect(f"{reverse('guardias_registros')}?fecha={registro.fecha}")
@@ -392,12 +409,16 @@ def editar_registro(request, id):
     form = RegistroActividadForm(request.POST or None, instance=registro)
     if request.method == 'POST' and form.is_valid():
         nuevo = form.save(commit=False)
-        if liquidacion_existente(nuevo.usuario_id, nuevo.fecha):
+        if actividad_manual_reservada(nuevo.usuario, nuevo.tipo_actividad, nuevo.fecha):
+            form.add_error('tipo_actividad', 'La remuneración por vagones se incorpora desde locomotora.')
+        elif liquidacion_existente(nuevo.usuario_id, nuevo.fecha):
             form.add_error(None, 'El nuevo trabajador/mes ya tiene una liquidación generada.')
         else:
             with transaction.atomic():
                 original = RegistroActividad.objects.select_for_update().get(pk=id)
-                if original.estado == 'ANULADA':
+                if original.produccion_locomotora_id:
+                    form.add_error(None, 'La actividad está vinculada a producción y no se puede editar aquí.')
+                elif original.estado == 'ANULADA':
                     form.add_error(None, 'El registro fue anulado durante la edicion.')
                 elif liquidacion_existente(original.usuario_id, original.fecha):
                     form.add_error(None, 'El registro fue liquidado durante la edición.')
@@ -551,7 +572,9 @@ def generar_liquidaciones(request):
         return redirect(url_mes('guardias_liquidaciones', mes, anio))
     with transaction.atomic():
         registros = RegistroActividad.objects.filter(fecha__year=anio, fecha__month=mes)
-        if registros.exclude(estado__in=['CONFIRMADA', 'RECHAZADA', 'ANULADA']).exists():
+        if produccion_sin_conciliar(mes, anio):
+            messages.error(request, 'Hay producción de locomotora por revisar o incorporar. Concilie antes de liquidar.')
+        elif registros.exclude(estado__in=['CONFIRMADA', 'RECHAZADA', 'ANULADA']).exists():
             messages.error(request, 'Hay actividades pendientes o impugnadas. Resuélvalas primero.')
         elif ReclamoActividad.objects.filter(mes=mes, anio=anio, estado='ABIERTO').exists():
             messages.error(request, 'Hay reclamos abiertos. Resuélvalos primero.')
@@ -649,7 +672,9 @@ def cerrar_liquidaciones(request):
     mes, anio = periodo(request)
     with transaction.atomic():
         liquidaciones = LiquidacionMensual.objects.select_for_update().filter(mes=mes, anio=anio)
-        if not liquidaciones.exists():
+        if produccion_sin_conciliar(mes, anio):
+            messages.error(request, 'Hay producción de locomotora por revisar o incorporar. No se puede cerrar.')
+        elif not liquidaciones.exists():
             messages.error(request, 'Primero debe generar las liquidaciones.')
         elif liquidaciones.exclude(estado='ACEPTADA').exists():
             messages.error(request, 'Todas las liquidaciones deben estar ACEPTADAS antes del cierre. Revise las impugnadas.')

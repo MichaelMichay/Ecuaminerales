@@ -24,6 +24,13 @@ class AislamientoLocomotoraTest(TestCase):
         self.assertRedirects(self.client.get(reverse('dashboard')),
                              reverse('locomotora:panel'), fetch_redirect_response=False)
 
+        self.assertRedirects(self.client.get('/'), reverse('locomotora:panel'), fetch_redirect_response=False)
+
+    def test_ingresos_propios_operador(self):
+        self.client.force_login(self.operador)
+        self.assertEqual(self.client.get(reverse('mis_ingresos')).status_code, 200)
+        self.assertEqual(self.client.post(reverse('mis_ingresos')).status_code, 403)
+
     def test_encargado_conserva_guardias(self):
         self.client.force_login(self.encargado)
         self.assertEqual(self.client.get(reverse('guardias_registros')).status_code, 200)
@@ -32,7 +39,7 @@ class AislamientoLocomotoraTest(TestCase):
     
     def test_otros_modulos_bloqueados(self):
         self.client.force_login(self.operador)
-        for nombre in ('usuarios', 'inventario', 'guardias_registros', 'mi_perfil', 'mis_ingresos'):
+        for nombre in ('usuarios', 'inventario', 'guardias_registros', 'mi_perfil'):
             with self.subTest(ruta=nombre):
                 self.assertEqual(self.client.get(reverse(nombre)).status_code, 403)
                 self.assertEqual(self.client.post(reverse(nombre)).status_code, 403)

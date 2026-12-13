@@ -33,6 +33,15 @@ class AccesoLocomotoraMiddleware:
             raise PermissionDenied('Cuenta no habilitada.')
         if ruta.namespace == 'locomotora' and ruta.url_name in self.PERMITIDAS:
             return None
-        if ruta.view_name in {'login', 'dashboard'} and request.method in {'GET', 'HEAD'}:
+        if (request.path_info == '/' or ruta.view_name in {'login', 'dashboard'}) and request.method in {'GET', 'HEAD'}:
             return redirect('locomotora:panel')
-        raise PermissionDenied('Tu cuenta tiene acceso exclusivo a locomotora.')
+        # Únicamente ingresos propios, reclamos y aceptación/impugnación propia.
+        rutas_personales = {
+            'mis_ingresos': {'GET', 'HEAD'},
+            'guardias_presentar_reclamo': {'GET', 'HEAD', 'POST'},
+            'aceptar_liquidacion': {'POST'},
+            'impugnar_liquidacion': {'POST'},
+        }
+        if request.method in rutas_personales.get(ruta.view_name, set()):
+            return None
+        raise PermissionDenied('Tu cuenta tiene acceso exclusivo a locomotora e ingresos propios.')

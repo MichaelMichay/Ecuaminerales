@@ -1,46 +1,105 @@
-{% extends 'locomotora/base_operador.html' %}
+{% extends 'base.html' %}
 {% block content %}
-<h1>Mi producción</h1>
-<p class="muted">Operador: {{ request.user.get_full_name|default:request.user.username }}</p>
-<section class="card">
-    <h2>Total del {{ fecha|date:'d/m/Y' }}</h2>
-    <div class="total">{{ total }} <small style="font-size:18px">vagones</small></div>
-    <p>Validados: <strong>{{ total_validado }}</strong> vagones</p>
-    <form method="get">
-        <label for="consulta-fecha">Consultar otra fecha</label>
-        <input type="date" id="consulta-fecha" name="fecha" value="{{ fecha|date:'Y-m-d' }}" required>
-        <button class="btn btn-outline btn-full">Consultar</button>
+<div class="container-fluid px-0 py-2">
+    <div class="mb-3">
+        <h3 class="mb-1"><i class="bi bi-train-front me-2"></i>Mi producción</h3>
+        <p class="text-muted mb-0">{{ request.user.get_full_name|default:request.user.username }}</p>
+    </div>
+
+    <div class="mb-3"><a href="{% url 'mis_ingresos' %}" class="btn btn-outline-success"><i class="bi bi-cash-coin me-2"></i>Mis ingresos y liquidaciones</a></div>
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-12 col-sm-7 col-lg-4">
+            <label for="consulta-fecha" class="form-label">Fecha de consulta</label>
+            <input class="form-control" type="date" id="consulta-fecha" name="fecha" value="{{ fecha|date:'Y-m-d' }}" required>
+        </div>
+        <div class="col-12 col-sm-auto d-grid">
+            <button type="submit" class="btn btn-outline-primary"><i class="bi bi-search me-1"></i>Consultar</button>
+        </div>
     </form>
-</section>
-<section class="card">
-    <h2>Nuevo registro</h2>
-    <form method="post">
-        {% csrf_token %}
-        {{ form.non_field_errors }}
-        {% for campo in form.hidden_fields %}{{ campo }}{{ campo.errors }}{% endfor %}{% for campo in form.visible_fields %}
-            {{ campo.label_tag }}{{ campo }}{{ campo.errors }}
-        {% endfor %}
-        <p class="muted"><small>La hora y el operador se registran automáticamente.</small></p>
-        <button class="btn-full" type="submit">+ Guardar registro</button>
-    </form>
-</section>
-<section class="card">
-    <h2>Resumen por origen</h2>
-    <ul class="summary">{% for fila in por_origen %}<li><span>{{ fila.lugar__nombre }}</span><strong>{{ fila.total }}</strong></li>{% empty %}<li>No hay registros.</li>{% endfor %}</ul>
-</section>
-<section class="card">
-    <h2>Mis registros del día</h2>
-    {% for r in registros %}
-    <article class="record">
-        <div class="row"><strong>{{ r.lugar.nombre }}</strong><strong>{{ r.cantidad }} vagones</strong></div>
-        <p class="muted"><small>{{ r.creado_en|date:'H:i' }} · {{ r.get_turno_display|default:'Sin turno' }}</small></p>
-        {% if r.observaciones %}<p>{{ r.observaciones }}</p>{% endif %}
-        <p>Estado: <strong>{{ r.get_estado_display }}</strong>{% if r.estado == "VALIDADO" %} · {{ r.cantidad_validada }} vagones validados{% endif %}</p>
-        {% if r.motivo_revision %}<p>{{ r.motivo_revision }}</p>{% endif %}
-        {% if r.editable %}<div class="actions"><a class="btn btn-outline" href="{% url 'locomotora:editar' r.pk %}">Corregir</a>
-            <form method="post" action="{% url 'locomotora:eliminar' r.pk %}" onsubmit="return confirm('¿Eliminar este registro de la producción?');">{% csrf_token %}<input type="hidden" name="version" value="{{ r.version }}"><button class="btn-danger">Eliminar</button></form>
-        </div>{% endif %}
-    </article>
-    {% empty %}<p>No se ha registrado producción para esta fecha.</p>{% endfor %}
-</section>
+
+    <div class="row g-3 mb-3">
+        <div class="col-6">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Vagones registrados</small>
+                <div class="fs-2 fw-bold text-primary">{{ total }}</div>
+            </div></div>
+        </div>
+        <div class="col-6">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <small class="text-muted">Vagones validados</small>
+                <div class="fs-2 fw-bold text-success">{{ total_validado }}</div>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row g-3 align-items-start">
+        <div class="col-12 col-xl-5">
+            <section class="card shadow-sm mb-3">
+                <div class="card-body">
+                    <h5 class="card-title mb-3">Nuevo registro</h5>
+                    <form method="post">
+                        {% csrf_token %}
+                        {{ form.non_field_errors }}
+                        {% for campo in form.hidden_fields %}{{ campo }}{{ campo.errors }}{% endfor %}
+                        {% for campo in form.visible_fields %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+                            {{ campo }}
+                            {% if campo.help_text %}<div class="form-text">{{ campo.help_text }}</div>{% endif %}
+                            {% for error in campo.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                        </div>
+                        {% endfor %}
+                        <p class="text-muted small">La hora y el operador se registran automáticamente.</p>
+                        <button type="submit" class="btn btn-primary btn-lg w-100"><i class="bi bi-plus-circle me-1"></i>Guardar registro</button>
+                    </form>
+                </div>
+            </section>
+            <section class="card shadow-sm mb-3">
+                <div class="card-body">
+                    <h5 class="card-title">Resumen por origen</h5>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped align-middle mb-0">
+                            <thead><tr><th>Origen</th><th class="text-end">Registrados</th><th class="text-end">Validados</th></tr></thead>
+                            <tbody>{% for fila in por_origen %}
+                                <tr><td>{{ fila.lugar__nombre }}</td><td class="text-end">{{ fila.total }}</td><td class="text-end">{{ fila.validado|default_if_none:'0' }}</td></tr>
+                            {% empty %}<tr><td colspan="3" class="text-muted">No hay registros.</td></tr>{% endfor %}</tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+        <div class="col-12 col-xl-7">
+            <section class="card shadow-sm">
+                <div class="card-body">
+                    <h5 class="card-title mb-3">Mis registros del día</h5>
+                    {% for r in registros %}
+                    <article class="border-top py-3">
+                        <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                            <strong>{{ r.lugar.nombre }}</strong>
+                            <strong>{{ r.cantidad }} vagones</strong>
+                        </div>
+                        <p class="small text-muted mb-2">{{ r.creado_en|date:'H:i' }} · {{ r.get_turno_display|default:'Sin turno' }}</p>
+                        <div class="mb-2">
+                            {% if r.estado == 'VALIDADO' %}<span class="badge text-bg-success">{{ r.get_estado_display }}</span> <small>{{ r.cantidad_validada }} vagones validados</small>
+                            {% elif r.estado == 'OBSERVADO' %}<span class="badge text-bg-warning">{{ r.get_estado_display }}</span>
+                            {% else %}<span class="badge text-bg-secondary">{{ r.get_estado_display }}</span>{% endif %}
+                        </div>
+                        {% if r.observaciones %}<p class="mb-2 text-break">{{ r.observaciones }}</p>{% endif %}
+                        {% if r.motivo_revision %}<p class="small mb-2 text-break">Revisión: {{ r.motivo_revision }}</p>{% endif %}
+                        {% if r.editable %}
+                        <div class="d-flex gap-2 flex-wrap">
+                            <a class="btn btn-outline-primary" href="{% url 'locomotora:editar' r.pk %}"><i class="bi bi-pencil me-1"></i>Corregir</a>
+                            <form method="post" action="{% url 'locomotora:eliminar' r.pk %}" onsubmit="return confirm('¿Anular este registro de producción?');">
+                                {% csrf_token %}<input type="hidden" name="version" value="{{ r.version }}">
+                                <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash me-1"></i>Anular</button>
+                            </form>
+                        </div>
+                        {% endif %}
+                    </article>
+                    {% empty %}<p class="text-muted mb-0">No se ha registrado producción para esta fecha.</p>{% endfor %}
+                </div>
+            </section>
+        </div>
+    </div>
+</div>
 {% endblock %}

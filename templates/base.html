@@ -148,6 +148,23 @@
             </div>
           {% endif %}
 
+          {# Navegación del módulo locomotora #}
+          {% if request.user.rol.nombre_rol == 'Administrador' or request.user.rol.nombre_rol == 'Encargado' %}
+            <a href="{% url 'locomotora:administracion' %}">
+              <i class="bi bi-train-front me-2"></i> PRODUCCIÓN LOCOMOTORA
+            </a>
+            {% if request.user.rol.nombre_rol == 'Administrador' %}
+              <a href="{% url 'locomotora:origenes' %}">
+                <i class="bi bi-geo-alt-fill me-2"></i> Lugares de locomotora
+              </a>
+            {% endif %}
+          {% endif %}
+          {% if request.user.rol.nombre_rol == 'Locomotora' %}
+            <a href="{% url 'locomotora:panel' %}">
+              <i class="bi bi-train-front me-2"></i> MI PRODUCCIÓN
+            </a>
+          {% endif %}
+
           {% if request.user.rol.nombre_rol == 'Bodeguero' %}
             <!-- PANEL PRINCIPAL -->
             <a href="{% url 'panel_bodeguero' %}">
@@ -249,23 +266,65 @@
             </div>
           {% endif %}
 
-          <a href="{% url 'mi_perfil' %}">
-            <i class="bi bi-person-circle me-2"></i>
-            MI PERFIL
-          </a>
-          <a href="{% url 'mis_ingresos' %}">
-            <i class="bi bi-cash-stack me-2"></i>
-            MIS INGRESOS
-          </a>
-          <!-- CERRAR SESIÓN -->
-          <div class="logout-btn">
-            <a href="{% url 'logout' %}">
-              <i class="bi bi-box-arrow-right me-2"></i>
-              CERRAR SESIÓN
-            </a>
-          </div>
-        </nav>
-      </aside>
+          
+{% if request.user.rol.nombre_rol == 'Locomotora' %}
+
+    <!-- INGRESOS DEL OPERADOR DE LOCOMOTORA -->
+
+    <a href="{% url 'mis_ingresos' %}">
+        <i class="bi bi-cash-stack me-2"></i>
+        MIS INGRESOS
+    </a>
+
+    <!-- CIERRE DE SESIÓN SEGURO DEL OPERADOR -->
+
+    <div class="logout-btn">
+        <form method="post"
+              action="{% url 'locomotora:salir' %}">
+
+            {% csrf_token %}
+
+            <button type="submit"
+                    class="btn btn-outline-light w-100">
+
+                <i class="bi bi-box-arrow-right me-2"></i>
+                CERRAR SESIÓN
+
+            </button>
+
+        </form>
+    </div>
+
+{% else %}
+
+    <!-- PERFIL DE LOS DEMÁS USUARIOS -->
+
+    <a href="{% url 'mi_perfil' %}">
+        <i class="bi bi-person-circle me-2"></i>
+        MI PERFIL
+    </a>
+
+    <!-- INGRESOS DE LOS DEMÁS USUARIOS -->
+
+    <a href="{% url 'mis_ingresos' %}">
+        <i class="bi bi-cash-stack me-2"></i>
+        MIS INGRESOS
+    </a>
+
+    <!-- CERRAR SESIÓN -->
+
+    <div class="logout-btn">
+        <a href="{% url 'logout' %}">
+            <i class="bi bi-box-arrow-right me-2"></i>
+            CERRAR SESIÓN
+        </a>
+    </div>
+
+{% endif %}
+
+</nav>
+</aside>
+
 
       <main class="main-content">
         <header class="topbar">
