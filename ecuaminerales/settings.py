@@ -53,15 +53,26 @@ INSTALLED_APPS = [
     'guardias',
     'publico',
     'despacho_rapido',
+    'locomotora',
 ]
+
+# ==========================================================
+# MIDDLEWARE DEL SISTEMA ECUMINERALES
+# ==========================================================
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
+
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+
+    # Aislamiento de acceso del operador de locomotora.
+    'locomotora.middleware.AccesoLocomotoraMiddleware',
+
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]

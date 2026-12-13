@@ -1,0 +1,46 @@
+{% extends 'locomotora/base_operador.html' %}
+{% block content %}
+<h1>Mi producción</h1>
+<p class="muted">Operador: {{ request.user.get_full_name|default:request.user.username }}</p>
+<section class="card">
+    <h2>Total del {{ fecha|date:'d/m/Y' }}</h2>
+    <div class="total">{{ total }} <small style="font-size:18px">vagones</small></div>
+    <p>Validados: <strong>{{ total_validado }}</strong> vagones</p>
+    <form method="get">
+        <label for="consulta-fecha">Consultar otra fecha</label>
+        <input type="date" id="consulta-fecha" name="fecha" value="{{ fecha|date:'Y-m-d' }}" required>
+        <button class="btn btn-outline btn-full">Consultar</button>
+    </form>
+</section>
+<section class="card">
+    <h2>Nuevo registro</h2>
+    <form method="post">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        {% for campo in form.hidden_fields %}{{ campo }}{{ campo.errors }}{% endfor %}{% for campo in form.visible_fields %}
+            {{ campo.label_tag }}{{ campo }}{{ campo.errors }}
+        {% endfor %}
+        <p class="muted"><small>La hora y el operador se registran automáticamente.</small></p>
+        <button class="btn-full" type="submit">+ Guardar registro</button>
+    </form>
+</section>
+<section class="card">
+    <h2>Resumen por origen</h2>
+    <ul class="summary">{% for fila in por_origen %}<li><span>{{ fila.lugar__nombre }}</span><strong>{{ fila.total }}</strong></li>{% empty %}<li>No hay registros.</li>{% endfor %}</ul>
+</section>
+<section class="card">
+    <h2>Mis registros del día</h2>
+    {% for r in registros %}
+    <article class="record">
+        <div class="row"><strong>{{ r.lugar.nombre }}</strong><strong>{{ r.cantidad }} vagones</strong></div>
+        <p class="muted"><small>{{ r.creado_en|date:'H:i' }} · {{ r.get_turno_display|default:'Sin turno' }}</small></p>
+        {% if r.observaciones %}<p>{{ r.observaciones }}</p>{% endif %}
+        <p>Estado: <strong>{{ r.get_estado_display }}</strong>{% if r.estado == "VALIDADO" %} · {{ r.cantidad_validada }} vagones validados{% endif %}</p>
+        {% if r.motivo_revision %}<p>{{ r.motivo_revision }}</p>{% endif %}
+        {% if r.editable %}<div class="actions"><a class="btn btn-outline" href="{% url 'locomotora:editar' r.pk %}">Corregir</a>
+            <form method="post" action="{% url 'locomotora:eliminar' r.pk %}" onsubmit="return confirm('¿Eliminar este registro de la producción?');">{% csrf_token %}<input type="hidden" name="version" value="{{ r.version }}"><button class="btn-danger">Eliminar</button></form>
+        </div>{% endif %}
+    </article>
+    {% empty %}<p>No se ha registrado producción para esta fecha.</p>{% endfor %}
+</section>
+{% endblock %}

@@ -28,6 +28,9 @@ from .forms import (
 )
 
 
+# ==========================================================
+# INICIO DE SESIÓN Y REDIRECCIÓN SEGÚN EL ROL
+# ==========================================================
 
 def login_view(request: HttpRequest):
 
@@ -36,32 +39,85 @@ def login_view(request: HttpRequest):
         username = request.POST.get('username')
         password = request.POST.get('password')
 
+        # Autenticar las credenciales del usuario.
         user = authenticate(
             request,
             username=username,
             password=password
         )
 
-        if user is not None and user.rol_id is not None:
+        # Verificar que la cuenta se encuentre habilitada.
+        if (
+            user is not None
+            and user.rol_id is not None
+            and user.is_active
+            and user.estado
+        ):
 
             login(request, user)
-            if user.rol.nombre_rol == 'Administrador':
+
+            # Obtener el rol y eliminar espacios innecesarios.
+            rol_actual = user.rol.nombre_rol.strip()
+
+            # ==============================================
+            # ADMINISTRACIÓN GENERAL
+            # ==============================================
+
+            if rol_actual == 'Administrador':
                 return redirect('dashboard')
 
-            elif user.rol.nombre_rol == 'Bodeguero':
+            # ==============================================
+            # BODEGA
+            # ==============================================
+
+            elif rol_actual == 'Bodeguero':
                 return redirect('panel_bodeguero')
 
-            elif user.rol.nombre_rol == 'Perforista':
+            # ==============================================
+            # PERFORISTAS
+            # ==============================================
+
+            elif rol_actual == 'Perforista':
                 return redirect('panel_perforista')
 
-            elif user.rol.nombre_rol == 'Polvorinero':
+            # ==============================================
+            # POLVORÍN
+            # ==============================================
+
+            elif rol_actual == 'Polvorinero':
                 return redirect('panel_polvorin')
-            elif user.rol.nombre_rol == '   Despachador':
+
+            # ==============================================
+            # DESPACHADOR
+            # ==============================================
+
+            elif rol_actual == 'Despachador':
                 return redirect('panel_despachador')
-            elif user.rol.nombre_rol == 'Trabajador':
+
+            # ==============================================
+            # OPERADOR DE LOCOMOTORA
+            # ==============================================
+
+            elif rol_actual == 'Locomotora':
+                return redirect('locomotora:panel')
+
+            # ==============================================
+            # ENCARGADO DE MINA
+            # ==============================================
+
+            elif rol_actual == 'Encargado':
                 return redirect('mis_ingresos')
 
+            # ==============================================
+            # TRABAJADORES
+            # ==============================================
+
+            elif rol_actual == 'Trabajador':
+                return redirect('mis_ingresos')
+
+            # Redirección predeterminada.
             return redirect('mis_ingresos')
+
         else:
 
             messages.error(
@@ -70,7 +126,6 @@ def login_view(request: HttpRequest):
             )
 
     return render(request, 'login.html')
-
 @login_required
 @rol_requerido(['Administrador'])
 def dashboard(request: HttpRequest):

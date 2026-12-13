@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container py-3"><div class="d-flex justify-content-between align-items-center mb-3"><h3>Lugares habilitados para producción</h3><a class="btn btn-secondary" href="{% url 'locomotora:administracion' %}">Volver</a></div>
+<div class="card shadow-sm mb-3"><div class="card-body"><h5>Habilitar un lugar existente</h5><form method="post">{% csrf_token %}{{ form.non_field_errors }}{% for campo in form %}<div class="mb-3">{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endfor %}<button class="btn btn-primary">Guardar</button><p class="text-muted mt-2">Selecciona un lugar del catálogo de inventario. Desactivar aquí no modifica los demás módulos.</p></form></div></div>
+<div class="table-responsive"><table class="table table-striped"><thead><tr><th>Tipo</th><th>Nombre</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{% for origen in origenes %}<tr><td>{{ origen.get_tipo_display }}</td><td>{{ origen.lugar.nombre }}</td><td>{{ origen.activo|yesno:'Activo,Inactivo' }}</td><td><form method="post" action="{% url 'locomotora:alternar_origen' origen.pk %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">{{ origen.activo|yesno:'Desactivar,Activar' }}</button></form></td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

@@ -18,6 +18,7 @@ urlpatterns = [
     path('sistema/', include('usuarios.urls')),
     path('guardias/', include('guardias.urls')),
     path('despacho-rapido/', include('despacho_rapido.urls')),
+    path('locomotora/', include('locomotora.urls')),
 
     re_path(
         r'^media/(?P<path>.*)$',

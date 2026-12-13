@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div><h3>Producción de locomotora</h3><p class="text-muted mb-0">Consulta y control histórico de vagones.</p></div>
+        {% if es_admin %}<a href="{% url 'locomotora:origenes' %}" class="btn btn-outline-primary">Habilitar lugares</a>{% endif %}
+    </div>
+    <div class="card shadow-sm mb-3"><div class="card-body">
+        <form method="get" class="row g-3 align-items-end">
+            {{ form.non_field_errors }}
+            {% for campo in form %}<div class="col-12 col-md-4 col-xl-2"><label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label><div>{{ campo }}</div>{{ campo.errors }}</div>{% endfor %}
+            <div class="col-12 d-flex flex-wrap gap-2"><button class="btn btn-primary">Consultar</button><a href="{% url 'locomotora:administracion' %}" class="btn btn-outline-secondary">Hoy</a>{% if form.is_valid %}<a href="{% url 'locomotora:excel' %}?{{ query }}" class="btn btn-success">Exportar Excel</a>{% endif %}</div>
+        </form>
+    </div></div>
+    <div class="row g-3 mb-3"><div class="col-md-4"><div class="card shadow-sm h-100"><div class="card-body"><p class="text-muted mb-1">Vagones registrados (no anulados)</p><h2>{{ total }}</h2><p>Validados: <strong>{{ total_validado }}</strong></p></div></div></div>
+    <div class="col-md-8"><div class="card shadow-sm h-100"><div class="card-body"><h5>Total por origen</h5><div class="d-flex flex-wrap gap-3">{% for fila in por_origen %}<span>{{ fila.lugar__nombre }}: <strong>{{ fila.total }}</strong> · validados: {{ fila.validado|default_if_none:"0" }}</span>{% empty %}<span>Sin registros</span>{% endfor %}</div></div></div></div></div>
+    <div class="card shadow-sm"><div class="card-body"><div class="table-responsive"><table class="table table-striped align-middle">
+        <thead><tr><th>Fecha</th><th>Hora de registro</th><th>Turno</th><th>Origen</th><th>Registrados</th><th>Validados</th><th>Operador</th><th>Observaciones</th><th>Estado</th><th>Revisión</th></tr></thead>
+        <tbody>{% for r in pagina %}<tr><td>{{ r.fecha|date:'d/m/Y' }}</td><td>{{ r.creado_en|date:'H:i' }}</td><td>{{ r.get_turno_display|default:'—' }}</td><td>{{ r.lugar.nombre }}</td><td>{{ r.cantidad }}</td><td>{{ r.cantidad_validada|default_if_none:"—" }}</td><td>{{ r.operador.get_full_name|default:r.operador.username }}</td><td>{{ r.observaciones|default:'—' }}</td><td>{{ r.get_estado_display }}</td><td>{% if r.editable %}<a class="btn btn-sm btn-outline-primary" href="{% url 'locomotora:revisar' r.pk %}">Revisar</a>{% else %}{{ r.revisado_por|default_if_none:"—" }}{% endif %}</td></tr>{% empty %}<tr><td colspan="10" class="text-center text-muted">No existen registros para los filtros seleccionados.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="d-flex justify-content-between align-items-center">{% if pagina.has_previous %}<a class="btn btn-outline-secondary" href="?{{ query }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}<span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>{% if pagina.has_next %}<a class="btn btn-outline-secondary" href="?{{ query }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}</div></div></div>
+</div>
+{% endblock %}

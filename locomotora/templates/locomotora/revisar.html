@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container py-3" style="max-width: 720px">
+  <div class="card shadow-sm"><div class="card-body">
+    <h3>Revisar producción</h3>
+    <p>{{ registro.fecha|date:'d/m/Y' }} · {{ registro.lugar.nombre }}</p>
+    <p>Operador: {{ registro.operador }}</p>
+    <p>Vagones registrados: <strong>{{ registro.cantidad }}</strong></p>
+    <p>{{ registro.observaciones }}</p>
+    <form method="post">{% csrf_token %}{{ form.non_field_errors }}
+      {% for campo in form.hidden_fields %}{{ campo }}{{ campo.errors }}{% endfor %}
+      {% for campo in form.visible_fields %}<div class="mb-3">{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endfor %}
+      <p class="text-muted">Validar reconoce la producción; no genera una liquidación ni un pago.</p>
+      <button class="btn btn-primary">Guardar revisión</button>
+      <a href="{% url 'locomotora:administracion' %}" class="btn btn-secondary">Cancelar</a>
+    </form>
+  </div></div>
+</div>
+{% endblock %}
