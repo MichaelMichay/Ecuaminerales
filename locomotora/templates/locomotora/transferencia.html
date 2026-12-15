@@ -21,18 +21,21 @@
     {% csrf_token %}
     <input type="hidden" name="mes" value="{{ mes }}"><input type="hidden" name="anio" value="{{ anio }}">
     {% if actividad %}<input type="hidden" name="actividad" value="{{ actividad.pk }}">{% endif %}
-    {% if tarifa %}<input type="hidden" name="tarifa" value="{{ tarifa|stringformat:'s' }}">{% endif %}
+    {% if tarifas_lote %}<label for="tarifa-lote" class="form-label">Tarifa a confirmar en este lote</label>
+    <select id="tarifa-lote" name="tarifa" class="form-select mb-2" required>{% if tarifas_lote|length > 1 %}<option value="">Seleccione una tarifa</option>{% endif %}{% for valor in tarifas_lote %}<option value="{{ valor|stringformat:'s' }}">USD {{ valor|floatformat:2 }}</option>{% endfor %}</select>
+    <p class="small text-muted">Seleccione únicamente registros que tengan la misma tarifa del lote.</p>{% endif %}
     <div class="table-responsive"><table class="table table-striped align-middle">
       <thead><tr><th>Seleccionar</th><th>Fecha</th><th>Trabajador</th><th>Vagones validados</th><th>Tarifa USD</th><th>Valor USD</th><th>Estado</th></tr></thead>
       <tbody>{% for fila in filas %}<tr>
         <td>{% if fila.elegible %}<input class="form-check-input" type="checkbox" name="registros" value="{{ fila.r.pk }}" aria-label="Seleccionar registro {{ fila.r.pk }}">{% else %}—{% endif %}</td>
         <td>{{ fila.r.fecha|date:'d/m/Y' }}</td><td>{{ fila.r.operador.get_full_name|default:fila.r.operador.username }}</td><td>{{ fila.r.cantidad_validada }}</td>
-        <td>{% if fila.vinculo %}{{ fila.vinculo.valor_unitario|floatformat:2 }}{% elif fila.elegible %}{{ tarifa|floatformat:2 }}{% else %}—{% endif %}</td>
+        <td>{% if fila.vinculo %}{{ fila.vinculo.valor_unitario|floatformat:2 }}{% elif fila.elegible %}{{ fila.tarifa|floatformat:2 }}<div class="small text-muted">{{ fila.origen_tarifa }}</div>{% else %}—{% endif %}</td>
         <td>{% if fila.vinculo %}{{ fila.vinculo.valor_total|floatformat:2 }}{% elif fila.elegible %}{{ fila.importe|floatformat:2 }}{% else %}—{% endif %}</td>
-        <td>{% if fila.elegible %}Pendiente de incorporar{% else %}{{ fila.motivo }}{% endif %}</td>
+        <td>{% if fila.elegible %}Pendiente de incorporar{% else %}{{ fila.motivo }}{% endif %}
+        {% if fila.vinculo and request.user.rol.nombre_rol == "Administrador" or fila.vinculo and request.user.is_superuser %}<a class="btn btn-sm btn-outline-secondary d-block mt-1" href="{% url 'locomotora:ajuste' fila.r.pk %}">Ajustes / historial</a>{% endif %}</td>
       </tr>{% empty %}<tr><td colspan="7">No hay producción validada en el período.</td></tr>{% endfor %}</tbody>
     </table></div>
-    {% if tarifa and not bloqueado %}<p class="small text-muted">Seleccione hasta 100 registros. Al confirmar se conserva la tarifa indicada. Si una fila no es válida, se revierte toda la operación.</p>
+    {% if tarifas_lote and not bloqueado %}<p class="small text-muted">Seleccione hasta 100 registros. Al confirmar se conserva la tarifa indicada. Si una fila no es válida, se revierte toda la operación.</p>
     <div><button type="submit" class="btn btn-primary">Confirmar incorporación seleccionada</button></div>{% endif %}
   </form>
   {% endif %}

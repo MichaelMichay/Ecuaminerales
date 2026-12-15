@@ -12,7 +12,8 @@ from guardias.control_locomotora import UNIDADES_VAGON, es_vagon
 from guardias.models import HistorialActividad, LiquidacionMensual, RegistroActividad, TipoActividad
 from guardias.views import conflictos_asistencia
 from .economia import FiltroEconomiaForm, estimar
-from .models import RegistroProduccion
+from .models import RegistroProduccion, TarifaVagon
+from .tarifas import tarifa_en_fecha
 from .permisos import acceso_revision, puede_administrar, rol_usuario, usuario_habilitado
 
 
@@ -52,7 +53,7 @@ def incorporar(actor, ids, mes, anio, actividad_id, tarifa_esperada):
     if (anio, mes) > (hoy.year, hoy.month):
         raise ErrorIncorporacion('No se permite reconocer producción futura.')
     actividad = TipoActividad.objects.select_for_update().filter(pk=actividad_id, activo=True).first()
-    if not actividad or not es_vagon(actividad) or actividad.valor <= 0 or actividad.valor != tarifa_esperada:
+    if not actividad or not es_vagon(actividad):
         raise ErrorIncorporacion('La tarifa cambió o no es válida. Consulte y confirme nuevamente.')
     # Política conservadora: ninguna incorporación si el período ya fue liquidado.
     if LiquidacionMensual.objects.filter(mes=mes, anio=anio).exists():
@@ -60,6 +61,7 @@ def incorporar(actor, ids, mes, anio, actividad_id, tarifa_esperada):
     registros = list(RegistroProduccion.objects.select_for_update().filter(pk__in=ids).order_by('pk'))
     if len(registros) != len(ids):
         raise ErrorIncorporacion('Uno de los registros ya no está disponible.')
+    vigencias = list(TarifaVagon.objects.filter(actividad=actividad).order_by('-desde'))
     total = Decimal('0.00')
     for r in registros:
         if (r.fecha.year, r.fecha.month) != (anio, mes) or r.fecha > hoy or r.estado != 'VALIDADO' or not r.cantidad_validada:
@@ -72,17 +74,20 @@ def incorporar(actor, ids, mes, anio, actividad_id, tarifa_esperada):
             raise ErrorIncorporacion('Existen actividades manuales por vagón para este trabajador y mes. Concílielas antes de incorporar.')
         if conflictos_asistencia([r.operador_id], r.fecha, actividad):
             raise ErrorIncorporacion(f'Registro #{r.pk}: existe una falta o actividad incompatible.')
+        tarifa, origen_tarifa = tarifa_en_fecha(actividad, r.fecha, vigencias)
+        if tarifa is None or tarifa != tarifa_esperada:
+            raise ErrorIncorporacion(f'Registro #{r.pk}: la tarifa no coincide o no tiene vigencia. Consulte y confirme un lote de la misma tarifa.')
         cantidad = Decimal(r.cantidad_validada)
-        valor = estimar(cantidad, actividad.valor)
+        valor = estimar(cantidad, tarifa)
         registro = RegistroActividad(usuario_id=r.operador_id, tipo_actividad=actividad,
-            lugar_id=r.lugar_id, fecha=r.fecha, cantidad=cantidad, valor_unitario=actividad.valor,
+            lugar_id=r.lugar_id, fecha=r.fecha, cantidad=cantidad, valor_unitario=tarifa,
             valor_total=valor, estado='CONFIRMADA', registrado_por=actor, confirmado_por=actor,
             fecha_confirmacion=timezone.now(), produccion_locomotora=r,
             observacion=f'Producción validada #{r.pk}. Reconocimiento económico autorizado.')
         registro.full_clean()
         registro.save(force_insert=True)
         HistorialActividad.objects.create(registro=registro, actor=actor, accion='INCORPORACION LOCOMOTORA',
-            detalle=f'Producción #{r.pk}; cantidad: {cantidad}; tarifa aplicada: {actividad.valor}; total: {valor}.')
+            detalle=f'Producción #{r.pk}; cantidad: {cantidad}; tarifa aplicada: {tarifa}; origen: {origen_tarifa}; total: {valor}.')
         total += valor
     return len(registros), total
 
@@ -113,10 +118,12 @@ def transferencia(request):
         mes, anio, actividad = (form.cleaned_data[k] for k in ('mes', 'anio', 'actividad'))
         bloqueado = (anio > 2100 or (anio, mes) > (hoy.year, hoy.month) or
                      LiquidacionMensual.objects.filter(mes=mes, anio=anio).exists())
-        tarifa = actividad.valor if actividad and actividad.valor > 0 else None
+        vigencias = list(TarifaVagon.objects.filter(actividad=actividad).order_by('-desde')) if actividad else []
+        tarifas_lote = set()
         registros = RegistroProduccion.objects.filter(fecha__year=anio, fecha__month=mes, estado='VALIDADO').select_related('operador', 'lugar', 'actividad_economica').order_by('fecha', 'pk')
         for r in registros:
             vinculo = getattr(r, 'actividad_economica', None)
+            tarifa, origen_tarifa = tarifa_en_fecha(actividad, r.fecha, vigencias)
             motivo = ''
             if vinculo:
                 motivo = 'Incorporado' if vinculo.estado == 'CONFIRMADA' else 'Vínculo requiere revisión'
@@ -131,12 +138,13 @@ def transferencia(request):
             elif manuales_vagon(r.operador_id, mes, anio).exists():
                 motivo = 'Conciliar actividad manual existente'
             elif tarifa is None:
-                motivo = 'Seleccione tarifa positiva'
+                motivo = origen_tarifa
             elif conflictos_asistencia([r.operador_id], r.fecha, actividad):
                 motivo = 'Actividad incompatible'
             importe = estimar(r.cantidad_validada, tarifa) if not motivo else None
             if importe is not None:
                 contexto['total_pendiente'] += importe
-            contexto['filas'].append({'r': r, 'vinculo': vinculo, 'motivo': motivo, 'importe': importe, 'elegible': not motivo})
-        contexto.update(mes=mes, anio=anio, actividad=actividad, tarifa=tarifa, bloqueado=bloqueado)
+                tarifas_lote.add(tarifa)
+            contexto['filas'].append({'r': r, 'vinculo': vinculo, 'motivo': motivo, 'importe': importe, 'elegible': not motivo, 'tarifa': tarifa, 'origen_tarifa': origen_tarifa})
+        contexto.update(mes=mes, anio=anio, actividad=actividad, tarifas_lote=sorted(tarifas_lote), bloqueado=bloqueado, es_admin=puede_administrar(request.user))
     return render(request, 'locomotora/transferencia.html', contexto)

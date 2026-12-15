@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex justify-content-between flex-wrap gap-2 mb-3"><div><h3>Checklist de locomotora eléctrica</h3><p class="text-muted mb-0">ECUMINERALES S.A. · Mina subterránea</p></div><a class="btn btn-outline-secondary align-self-start" href="{% url 'locomotora:checklist' %}">Historial</a></div>
+  <div class="alert alert-secondary">Registro documental. No sustituye una evaluación técnica ni autoriza el uso del equipo.</div>
+  <form method="post">
+    {% csrf_token %}{{ form.token }}{{ form.token.errors }}{{ form.non_field_errors }}
+    <section class="card shadow-sm mb-3"><div class="card-body"><h5>Datos de inspección</h5><p>Operador: {{ request.user.get_full_name|default:request.user.username }}</p><div class="row g-3">
+      {% for campo in form.visible_fields %}{% if campo.name == 'unidad' or campo.name == 'modelo' or campo.name == 'fecha' or campo.name == 'turno' or campo.name == 'kilometraje' %}<div class="col-12 col-md-4">{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endif %}{% endfor %}
+    </div></div></section>
+    <p class="small text-muted">B = Bueno · R = Regular · M = Malo · N/A = No aplica. Seleccione el estado observado en cada elemento.</p>
+    {% for seccion, campos in grupos %}<section class="card shadow-sm mb-3"><div class="card-header fw-semibold">{{ seccion }}</div><div class="card-body row g-3">{% for campo in campos %}<div class="col-12 col-md-6 col-xl-4">{{ campo.label_tag }}{{ campo }}{{ campo.errors }}</div>{% endfor %}</div></section>{% endfor %}
+    <section class="card shadow-sm mb-3"><div class="card-body"><h5>Otros y observaciones</h5><div class="row g-3"><div class="col-md-6">{{ form.otro.label_tag }}{{ form.otro }}{{ form.otro.errors }}</div><div class="col-md-6">{{ form.otro_estado.label_tag }}{{ form.otro_estado }}{{ form.otro_estado.errors }}</div><div class="col-12">{{ form.observaciones.label_tag }}{{ form.observaciones }}{{ form.observaciones.errors }}<small class="text-muted">Obligatorias para R, M, N/A o kilometraje no disponible.</small></div></div></div></section>
+    <p class="text-muted small">El envío se conserva como registro histórico. Una nueva inspección debe registrarse por separado.</p>
+    <button class="btn btn-primary btn-lg w-100" type="submit">Guardar inspección</button>
+  </form>
+</div>
+{% endblock %}

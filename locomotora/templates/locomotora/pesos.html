@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex flex-wrap justify-content-between gap-2 mb-3"><h3>Producción en toneladas</h3><a class="btn btn-outline-secondary" href="{% url 'locomotora:administracion' %}">Volver a producción</a></div>
+  <div class="alert alert-info">Pesos reales y estimados se mantienen separados. No se modifican vagones validados ni remuneraciones. Un peso desactualizado no se incluye en los totales.</div>
+  <form method="get" class="card card-body mb-3"><div class="row g-3">{% for campo in form %}<div class="col-md-4"><label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}{{ campo.errors }}</div>{% endfor %}<div class="col-md-4 d-flex align-items-end gap-2"><button class="btn btn-primary">Consultar</button>{% if form.is_valid %}<a class="btn btn-outline-success" href="{% url 'locomotora:pesos_excel' %}?{{ query }}">Excel</a>{% endif %}</div></div>{{ form.non_field_errors }}</form>
+  <div class="row g-2 mb-3">
+    <div class="col-md-3"><div class="card card-body"><small>Vagones validados</small><h4>{{ total.vagones }}</h4></div></div>
+    <div class="col-md-3"><div class="card card-body"><small>Toneladas reales</small><h4>{{ total.real|floatformat:3 }}</h4></div></div>
+    <div class="col-md-3"><div class="card card-body"><small>Toneladas estimadas</small><h4>{{ total.estimado|floatformat:3 }}</h4></div></div>
+    <div class="col-md-3"><div class="card card-body"><small>Sin peso vigente</small><h4>{{ total.sin_peso }}</h4><small>{{ total.desactualizados }} desactualizados</small></div></div>
+  </div>
+  <div class="card card-body"><div class="table-responsive"><table class="table table-striped align-middle"><thead><tr><th>Fecha</th><th>Operador</th><th>Lugar</th><th>Vagones</th><th>Estado peso</th><th>Toneladas</th><th>Acción</th></tr></thead><tbody>
+  {% for f in pagina %}<tr><td>{{ f.p.fecha|date:'d/m/Y' }}</td><td>{{ f.p.operador.get_full_name|default:f.p.operador.username }}</td><td>{{ f.p.lugar }}</td><td>{{ f.p.cantidad_validada }}</td><td>{{ f.estado }}</td><td>{% if f.vigente %}{{ f.toneladas|floatformat:3 }}{% else %}—{% endif %}</td><td><a class="btn btn-sm btn-outline-primary" href="{% url 'locomotora:peso_detalle' f.p.pk %}">Peso / historial</a></td></tr>{% empty %}<tr><td colspan="7">No hay producción validada en el período.</td></tr>{% endfor %}
+  </tbody></table></div><div class="d-flex justify-content-between align-items-center">{% if pagina.has_previous %}<a href="?{{ query }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}<span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>{% if pagina.has_next %}<a href="?{{ query }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}</div></div>
+</div>
+{% endblock %}

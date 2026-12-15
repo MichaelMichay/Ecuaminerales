@@ -8,8 +8,9 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET
 
 from guardias.models import LiquidacionMensual, RegistroActividad, TipoActividad
-from .models import RegistroProduccion
-from .permisos import acceso_revision
+from .models import RegistroProduccion, TarifaVagon
+from .tarifas import tarifa_en_fecha
+from .permisos import acceso_revision, puede_administrar
 
 
 class FiltroEconomiaForm(forms.Form):
@@ -39,7 +40,7 @@ def preliquidacion(request):
     hoy = timezone.localdate()
     form = FiltroEconomiaForm(request.GET or {'mes': hoy.month, 'anio': hoy.year})
     contexto = {'form': form, 'filas': [], 'total_validado': 0, 'total_estimado': None,
-                'mes_cerrado': False, 'tarifa': None, 'actividad': None}
+                'mes_cerrado': False, 'tarifa': None, 'actividad': None, 'es_admin': puede_administrar(request.user)}
     if not form.is_valid():
         return render(request, 'locomotora/preliquidacion.html', contexto)
     mes, anio, actividad = (form.cleaned_data[k] for k in ('mes', 'anio', 'actividad'))
@@ -53,6 +54,22 @@ def preliquidacion(request):
     estados = dict(liquidaciones.values_list('usuario_id', 'estado'))
     cerrada = liquidaciones.filter(estado='CERRADA').exists()
     tarifa = actividad.valor if actividad is not None and actividad.valor > 0 else None
+    vigencias = list(TarifaVagon.objects.filter(actividad=actividad).order_by('-desde')) if actividad else []
+    importes = {}
+    sin_tarifa = {}
+    for p in produccion.filter(estado='VALIDADO').select_related('actividad_economica'):
+        vinculo = getattr(p, 'actividad_economica', None)
+        if vinculo and vinculo.estado == 'CONFIRMADA':
+            importe = vinculo.valor_total
+        elif not p.cantidad_validada:
+            importe = Decimal('0.00')
+        else:
+            valor, _ = tarifa_en_fecha(actividad, p.fecha, vigencias)
+            importe = estimar(p.cantidad_validada, valor) if valor is not None else None
+        if importe is None:
+            sin_tarifa[p.operador_id] = sin_tarifa.get(p.operador_id, 0) + 1
+        else:
+            importes[p.operador_id] = importes.get(p.operador_id, Decimal('0.00')) + importe
     existentes = {}
     if actividad is not None:
         existentes = {r['usuario_id']: r for r in RegistroActividad.objects.filter(
@@ -67,10 +84,12 @@ def preliquidacion(request):
         previo = existentes.get(uid, {})
         nombre = ' '.join(filter(None, (r['operador__last_name'], r['operador__first_name']))) or r['operador__username']
         filas.append({'nombre': nombre, 'registrados': r['registrados'], 'validados': validados,
-                      'pendientes': r['pendientes'], 'estimado': estimar(validados, tarifa) if tarifa is not None else None,
+                      'pendientes': r['pendientes'], 'estimado': importes.get(uid, Decimal('0.00')) if actividad is not None and not sin_tarifa.get(uid) else None,
+                      'sin_tarifa': sin_tarifa.get(uid, 0),
                       'existentes': previo.get('registros', 0), 'confirmado': previo.get('confirmado') or Decimal('0.00'),
                       'liquidacion': estados.get(uid, 'SIN GENERAR')})
     contexto.update(filas=filas, total_validado=sum(r['validados'] for r in filas),
-                    total_estimado=sum((r['estimado'] for r in filas), Decimal('0.00')) if tarifa is not None else None,
+                    total_estimado=sum((r['estimado'] for r in filas), Decimal('0.00')) if actividad is not None and not sin_tarifa else None,
+                    sin_tarifa=sum(sin_tarifa.values()), usa_vigencias=bool(vigencias),
                     mes_cerrado=cerrada, tarifa=tarifa, actividad=actividad)
     return render(request, 'locomotora/preliquidacion.html', contexto)

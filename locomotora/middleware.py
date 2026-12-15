@@ -8,7 +8,7 @@ from .permisos import ROL_OPERADOR, rol_usuario, usuario_habilitado
 class AccesoLocomotoraMiddleware:
     """Conserva los permisos actuales de los demás roles."""
 
-    PERMITIDAS = {'panel', 'editar', 'eliminar', 'salir'}
+    PERMITIDAS = {'panel', 'editar', 'eliminar', 'salir', 'checklist', 'checklist_nuevo', 'checklist_detalle'}
 
     def __init__(self, get_response):
         self.get_response = get_response

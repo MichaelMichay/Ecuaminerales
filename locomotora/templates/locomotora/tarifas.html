@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex flex-wrap justify-content-between gap-2 mb-3"><h3>Tarifas por vagón</h3><a class="btn btn-outline-secondary" href="{% url 'locomotora:preliquidacion' %}">Volver a preliquidación</a></div>
+  <div class="alert alert-info">Registre la primera fecha documentada de vigencia y luego las fechas posteriores. No se modifican remuneraciones reconocidas. Las fechas sin cobertura se bloquean cuando existe historial.</div>
+  <form method="post" class="card card-body mb-3">{% csrf_token %}{{ form.non_field_errors }}
+    <div class="row g-3">{% for campo in form %}<div class="col-md-6"><label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}{{ campo.errors }}</div>{% endfor %}</div>
+    <div class="mt-3"><button type="submit" class="btn btn-primary">Registrar vigencia</button></div>
+  </form>
+  <div class="card card-body"><h5>Historial de vigencias</h5><div class="table-responsive"><table class="table table-striped"><thead><tr><th>Actividad</th><th>Vigente desde</th><th>USD/vagón</th><th>Motivo</th><th>Registrado por</th><th>Fecha de registro</th></tr></thead><tbody>
+    {% for t in tarifas %}<tr><td>{{ t.actividad.nombre }}</td><td>{{ t.desde|date:'d/m/Y' }}</td><td>{{ t.valor|floatformat:2 }}</td><td>{{ t.motivo }}</td><td>{{ t.creado_por.get_full_name|default:t.creado_por.username }}</td><td>{{ t.creado_en|date:'d/m/Y H:i' }}</td></tr>{% empty %}<tr><td colspan="6">Sin vigencias configuradas.</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+{% endblock %}

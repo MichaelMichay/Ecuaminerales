@@ -33,7 +33,18 @@
                 Preliquidación
 
             </a>
+            <a href="{% url 'locomotora:pesos' %}"
+   class="btn btn-outline-primary">
 
+    <i class="bi bi-bar-chart me-1"></i>
+    Toneladas
+
+</a>
+<a href="{% url 'locomotora:checklist_admin' %}"
+   class="btn btn-outline-primary">
+    <i class="bi bi-clipboard-check me-1"></i>
+    Checklist
+</a>
             <!-- Configuración exclusiva del administrador -->
 
             {% if es_admin %}

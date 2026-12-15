@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div><h3>Corrección económica autorizada</h3><p class="text-muted mb-0">Registro #{{ p.pk }} · {{ p.fecha|date:'d/m/Y' }} · {{ p.operador.get_full_name|default:p.operador.username }}</p></div>
+    <a class="btn btn-outline-secondary" href="{% url 'locomotora:transferencia' %}?mes={{ p.fecha.month|stringformat:'d' }}&anio={{ p.fecha.year|stringformat:'d' }}">Volver a incorporación</a>
+  </div>
+  <div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="card card-body h-100"><small>Vagones declarados</small><strong class="fs-3">{{ p.cantidad }}</strong></div></div>
+    <div class="col-md-3"><div class="card card-body h-100"><small>Vagones reconocidos</small><strong class="fs-3">{{ p.cantidad_validada }}</strong></div></div>
+    <div class="col-md-3"><div class="card card-body h-100"><small>Tarifa aplicada</small><strong class="fs-3">${{ a.valor_unitario|floatformat:2 }}</strong></div></div>
+    <div class="col-md-3"><div class="card card-body h-100"><small>Importe reconocido</small><strong class="fs-3">${{ a.valor_total|floatformat:2 }}</strong></div></div>
+  </div>
+  {{ form.non_field_errors }}
+  {% if bloqueado %}<div class="alert alert-warning">Registro bloqueado para correcciones directas. No se modifican liquidaciones existentes.</div>
+  {% else %}
+  <form method="post" class="card card-body mb-3">
+    {% csrf_token %}{{ form.version }}{{ form.version.errors }}
+    <div class="mb-3"><label class="form-label" for="{{ form.cantidad.id_for_label }}">{{ form.cantidad.label }}</label>{{ form.cantidad }}{{ form.cantidad.errors }}</div>
+    <div class="mb-3"><label class="form-label" for="{{ form.motivo.id_for_label }}">{{ form.motivo.label }}</label>{{ form.motivo }}{{ form.motivo.errors }}</div>
+    <p class="small text-muted">Se conserva la tarifa original. El valor se recalcula y queda auditado. No se permiten anulaciones a cero desde este formulario.</p>
+    <div><button class="btn btn-primary" type="submit">Autorizar corrección</button></div>
+  </form>{% endif %}
+  <div class="card card-body"><h5>Historial de ajustes</h5><div class="table-responsive"><table class="table align-middle">
+    <thead><tr><th>Fecha</th><th>Responsable</th><th>Cantidad anterior</th><th>Nueva cantidad</th><th>Importe anterior</th><th>Nuevo importe</th><th>Diferencia USD</th><th>Motivo</th></tr></thead>
+    <tbody>{% for h in historial %}<tr><td>{{ h.fecha|date:'d/m/Y H:i' }}</td><td>{{ h.actor }}</td><td>{{ h.anterior.cantidad_validada }}</td><td>{{ h.posterior.cantidad_validada }}</td><td>{{ h.anterior.importe }}</td><td>{{ h.posterior.importe }}</td><td>{{ h.posterior.diferencia }}</td><td>{{ h.posterior.motivo_ajuste }}</td></tr>{% empty %}<tr><td colspan="8">Sin correcciones registradas.</td></tr>{% endfor %}</tbody>
+  </table></div></div>
+</div>
+{% endblock %}
