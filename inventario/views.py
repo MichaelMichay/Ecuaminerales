@@ -50,7 +50,11 @@ def lista_insumos(request):
     buscar = request.GET.get('buscar')
     estado_stock = request.GET.get('estado_stock')
 
-    insumos = Insumo.objects.all().order_by('nombre_insumo')
+    # Resumen administrativo de registros relacionados, no de disponibilidad.
+    # Incluye registros históricos; evita consultar la relación por cada fila.
+    insumos = Insumo.objects.annotate(
+        total_lotes_registrados=models.Count('lotes')
+    ).order_by('nombre_insumo', 'pk')
 
     if buscar:
         insumos = insumos.filter(nombre_insumo__icontains=buscar)

@@ -22,6 +22,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.core import signing
 from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
@@ -110,7 +111,9 @@ def panel_bodeguero(request):
         request,
         'despachos/panel_bodeguero.html',
         {
-            'ordenes_materiales': ordenes_materiales
+            'ordenes_materiales': ordenes_materiales,
+            'puede_editar_borrador': (request.user.rol.nombre_rol == 'Bodeguero'
+                                       and request.user.is_active and request.user.estado)
         }
     )
 
@@ -127,7 +130,7 @@ def ordenes_bodeguero(request):
     ordenes_materiales = []
 
     for orden in ordenes:
-        materiales = calcular_materiales(orden.cantidad_tiros)
+        materiales = MaterialOrden.objects.filter(orden_tiro=orden).select_related('insumo')
 
         ordenes_materiales.append({
             'orden': orden,
@@ -135,7 +138,9 @@ def ordenes_bodeguero(request):
         })
 
     return render(request, 'despachos/ordenes_bodeguero.html', {
-        'ordenes_materiales': ordenes_materiales
+        'ordenes_materiales': ordenes_materiales,
+            'puede_editar_borrador': (request.user.rol.nombre_rol == 'Bodeguero'
+                                       and request.user.is_active and request.user.estado)
     })
 
 
@@ -309,17 +314,8 @@ def calcular_materiales(cantidad_tiros, metros_mecha=1.8):
     }
 
 
-@login_required
-@rol_requerido(['Administrador', 'Bodeguero', 'Perforista'])
-def crear_orden(request):
-    """Procesa el formulario de orden y conserva el flujo de registro y auditoría existente."""
-
-    rol_actual = request.user.rol.nombre_rol
-
-    # ==========================================
-    # PRODUCTOS DISPONIBLES
-    # ==========================================
-
+def _opciones_materiales_orden():
+    """Catálogo vigente para la revisión autorizada; conserva los filtros existentes."""
     explosivos_disponibles = Insumo.objects.filter(
         estado=True
     ).filter(
@@ -333,6 +329,118 @@ def crear_orden(request):
         estado=True,
         nombre_insumo__icontains='MECHA'
     ).order_by('nombre_insumo', 'id')
+    return explosivos_disponibles, mechas_disponibles
+
+
+def _cantidades_revision_orden(orden):
+    """Valores de referencia de la orden mediante la lógica preexistente."""
+    cantidad_tiros = orden.cantidad_tiros
+    metros_mecha = Decimal(str(orden.metros_mecha))
+    if cantidad_tiros <= 0 or metros_mecha <= 0:
+        raise ValueError('Los datos de la orden deben ser mayores que cero.')
+    cantidad_explosivo = Decimal(
+        cantidad_tiros
+    )
+    cantidad_fulminante = Decimal(
+        cantidad_tiros
+    )
+    cantidad_mecha = (
+        Decimal(cantidad_tiros)
+        * metros_mecha
+    ).quantize(Decimal('0.01'))
+    cantidad_nitrato = (
+        Decimal(cantidad_tiros)
+        * Decimal('5')
+    )
+    return (cantidad_explosivo, cantidad_fulminante, cantidad_mecha, cantidad_nitrato)
+
+
+def _insumos_generados_revision():
+    """Conserva la selección de referencias definida por el sistema."""
+    fulminante = Insumo.objects.filter(
+        estado=True,
+        nombre_insumo__icontains='FULMINANTE'
+    ).order_by('id').first()
+    nitrato = Insumo.objects.filter(
+        estado=True
+    ).filter(
+        Q(nombre_insumo__icontains='NITRATO') |
+        Q(nombre_insumo__icontains='ANFO')
+    ).order_by('id').first()
+    return fulminante, nitrato
+
+
+def _materiales_revision_existente(orden, data, explosivos_disponibles, mechas_disponibles):
+    """Reutiliza las validaciones y reglas preexistentes, sin modificar sus valores."""
+    cantidades = _cantidades_revision_orden(orden)
+
+    explosivo_id = data.get(
+        'explosivo_id'
+    )
+
+    mecha_id = data.get(
+        'mecha_id'
+    )
+
+    explosivo = explosivos_disponibles.filter(
+        pk=explosivo_id
+    ).first() if (
+        explosivo_id and explosivo_id.isdigit()
+    ) else None
+
+    mecha = mechas_disponibles.filter(
+        pk=mecha_id
+    ).first() if (
+        mecha_id and mecha_id.isdigit()
+    ) else None
+
+    # ==============================
+    # PRODUCTOS COMPLEMENTARIOS
+    # ==============================
+
+    fulminante, nitrato = _insumos_generados_revision()
+
+    errores = []
+
+    if explosivo is None:
+        errores.append(
+            'Selecciona un explosivo activo.'
+        )
+
+    if mecha is None:
+        errores.append(
+            'Selecciona una mecha activa.'
+        )
+
+    if fulminante is None:
+        errores.append(
+            'No existe un fulminante activo.'
+        )
+
+    if nitrato is None:
+        errores.append(
+            'No existe nitrato o ANFO activo.'
+        )
+    if errores:
+        raise ValueError(' '.join(errores))
+    return list(zip((explosivo, fulminante, mecha, nitrato), cantidades))
+
+
+@login_required
+@rol_requerido(['Administrador', 'Bodeguero', 'Perforista'])
+def crear_orden(request):
+    """Registra la solicitud y reserva la selección de materiales al bodeguero."""
+
+    rol_actual = request.user.rol.nombre_rol
+
+    # ==========================================
+    # PRODUCTOS DISPONIBLES
+    # ==========================================
+
+    requiere_materiales = rol_actual == 'Bodeguero'
+    explosivos_disponibles, mechas_disponibles = (
+        _opciones_materiales_orden() if requiere_materiales else (None, None)
+    )
 
     # ==========================================
     # PROCESAR FORMULARIO
@@ -370,9 +478,7 @@ def crear_orden(request):
 
         fecha_orden_valor = timezone.now()
 
-        fecha_orden_raw = data.get(
-            'fecha_orden'
-        )
+        fecha_orden_raw = data.get('fecha_orden') if rol_actual != 'Perforista' else None
 
         if fecha_orden_raw:
             try:
@@ -437,171 +543,35 @@ def crear_orden(request):
                 )
 
             else:
-                # ==============================
-                # SELECCIÓN DE PRODUCTOS
-                # ==============================
-
-                explosivo_id = data.get(
-                    'explosivo_id'
-                )
-
-                mecha_id = data.get(
-                    'mecha_id'
-                )
-
-                explosivo = explosivos_disponibles.filter(
-                    pk=explosivo_id
-                ).first() if (
-                    explosivo_id and explosivo_id.isdigit()
-                ) else None
-
-                mecha = mechas_disponibles.filter(
-                    pk=mecha_id
-                ).first() if (
-                    mecha_id and mecha_id.isdigit()
-                ) else None
-
-                # ==============================
-                # PRODUCTOS COMPLEMENTARIOS
-                # ==============================
-
-                fulminante = Insumo.objects.filter(
-                    estado=True,
-                    nombre_insumo__icontains='FULMINANTE'
-                ).order_by('id').first()
-
-                nitrato = Insumo.objects.filter(
-                    estado=True
-                ).filter(
-                    Q(nombre_insumo__icontains='NITRATO') |
-                    Q(nombre_insumo__icontains='ANFO')
-                ).order_by('id').first()
-
-                # ==============================
-                # VALIDAR MATERIALES
-                # ==============================
-
-                errores = []
-
-                if explosivo is None:
-                    errores.append(
-                        'Selecciona un explosivo activo.'
+                try:
+                    materiales_orden = (
+                        _materiales_revision_existente(
+                            orden, data, explosivos_disponibles, mechas_disponibles
+                        ) if requiere_materiales else []
                     )
-
-                if mecha is None:
-                    errores.append(
-                        'Selecciona una mecha activa.'
-                    )
-
-                if fulminante is None:
-                    errores.append(
-                        'No existe un fulminante activo.'
-                    )
-
-                if nitrato is None:
-                    errores.append(
-                        'No existe nitrato o ANFO activo.'
-                    )
-
-                if errores:
-                    messages.error(
-                        request,
-                        'No se pudo crear la orden: '
-                        + ' '.join(errores)
-                    )
-
+                except ValueError as error:
+                    messages.error(request, f'No se pudo crear la orden: {error}')
                 else:
-                    # ==========================
-                    # CALCULAR CANTIDADES
-                    # ==========================
-
-                    cantidad_explosivo = Decimal(
-                        cantidad_tiros
-                    )
-
-                    cantidad_fulminante = Decimal(
-                        cantidad_tiros
-                    )
-
-                    cantidad_mecha = (
-                        Decimal(cantidad_tiros)
-                        * metros_mecha
-                    ).quantize(Decimal('0.01'))
-
-                    cantidad_nitrato = (
-                        Decimal(cantidad_tiros)
-                        * Decimal('5')
-                    )
-
-                    materiales_orden = [
-                        (
-                            explosivo,
-                            cantidad_explosivo
-                        ),
-                        (
-                            fulminante,
-                            cantidad_fulminante
-                        ),
-                        (
-                            mecha,
-                            cantidad_mecha
-                        ),
-                        (
-                            nitrato,
-                            cantidad_nitrato
-                        ),
-                    ]
-
-                    # ==========================
-                    # GUARDAR CON TRANSACCIÓN
-                    # ==========================
-
                     with transaction.atomic():
                         orden.save()
-
                         for insumo, cantidad in materiales_orden:
                             MaterialOrden.objects.create(
-                                orden_tiro=orden,
-                                insumo=insumo,
-                                cantidad=cantidad
+                                orden_tiro=orden, insumo=insumo, cantidad=cantidad
                             )
-
-                        # ======================
-                        # REGISTRAR AUDITORÍA
-                        # ======================
-
                         Auditoria.objects.create(
                             usuario=request.user,
                             accion='SOLICITUD DE ORDEN',
                             descripcion=(
-                                f'El perforista '
-                                f'{orden.perforista.username} '
-                                f'solicitó la orden '
-                                f'{orden.codigo_orden}, '
-                                f'con {orden.cantidad_tiros} '
-                                f'tiros. '
-                                f'Explosivo: '
-                                f'{explosivo.nombre_insumo}. '
-                                f'Mecha: '
-                                f'{mecha.nombre_insumo}. '
-                                f'Lugar: {orden.lugar.nombre}.'
+                                f'Solicitud {orden.codigo_orden} registrada por '
+                                f'{request.user.username}. Perforista: '
+                                f'{orden.perforista.username}. Lugar: {orden.lugar.nombre}. '
+                                + ('Materiales registrados por el bodeguero.' if requiere_materiales
+                                   else 'Pendiente de revisión de materiales.')
                             )
                         )
-
-                    messages.success(
-                        request,
-                        f'Orden {orden.codigo_orden} '
-                        'creada correctamente. '
-                        'Pendiente de revisión '
-                        'del Bodeguero.'
-                    )
-
-                    if rol_actual == 'Perforista':
-                        return redirect(
-                            'mis_ordenes_perforista'
-                        )
-
-                    return redirect('ordenes')
+                    messages.success(request, f'Orden {orden.codigo_orden} creada correctamente. '
+                                     'Pendiente de revisión del Bodeguero.')
+                    return redirect('mis_ordenes_perforista' if rol_actual == 'Perforista' else 'ordenes')
 
         else:
             messages.error(
@@ -619,6 +589,7 @@ def crear_orden(request):
 
     contexto = {
         'form_orden': form_orden,
+        'requiere_materiales': requiere_materiales,
         'explosivos_disponibles': explosivos_disponibles,
         'mechas_disponibles': mechas_disponibles,
         'explosivo_seleccionado': (
@@ -671,6 +642,10 @@ def aprobar_orden_bodeguero(request, id):
         )
         return redirect('panel_bodeguero')
 
+    if not MaterialOrden.objects.filter(orden_tiro=orden).exists():
+        messages.error(request, 'La orden requiere revisión de materiales por el bodeguero.')
+        return redirect('panel_bodeguero')
+
     return redirect(
         'confirmar_despacho_lotes',
         orden_id=orden.id
@@ -700,6 +675,86 @@ def rechazar_orden_bodeguero(request, id):
     )
 
     return redirect('panel_bodeguero')
+
+
+def _validar_cantidad_revision(valor, identificador):
+    """Misma validación de cantidades para registro y edición."""
+    cantidad = Decimal(valor.strip().replace(',', '.'))
+    if (
+        not cantidad.is_finite()
+        or cantidad <= 0
+        or cantidad > Decimal('99999999.99')
+        or cantidad != cantidad.quantize(Decimal('0.01'))
+    ):
+        raise ValueError(f'Cantidad inválida para el material {identificador}.')
+    return cantidad
+
+
+def _editor_ot011(orden, usuario):
+    """Devuelve filas editables y una versión de los datos, sin escrituras."""
+    objetos = list(MaterialOrden.objects.filter(orden_tiro=orden).select_related('insumo').order_by('id'))
+    opciones_por_tipo = {}
+    for op in Insumo.objects.filter(estado=True).order_by('nombre_insumo', 'pk'):
+        opciones_por_tipo.setdefault(op.tipo_insumo, []).append(op)
+    if objetos:
+        definiciones = [(m.insumo.tipo_insumo, '', opciones_por_tipo.get(m.insumo.tipo_insumo, []), m.insumo)
+                        for m in objetos]
+        cantidades = [m.cantidad for m in objetos]
+    else:
+        if usuario.rol.nombre_rol != 'Bodeguero' or not usuario.is_active or not usuario.estado:
+            raise ValueError('Solo el bodeguero activo puede completar esta orden.')
+        cantidades = _cantidades_revision_orden(orden)
+        generados = _insumos_generados_revision()
+        explosivos, mechas = _opciones_materiales_orden()
+        definiciones = (
+            ('DINAMITA', 'explosivo_id', list(explosivos), None),
+            ('FULMINANTE', 'generado_1',
+             opciones_por_tipo.get(generados[0].tipo_insumo, []) if generados[0] else [],
+             generados[0]),
+            ('MECHA', 'mecha_id', list(mechas), None),
+            ('NITRATO', 'generado_3',
+             opciones_por_tipo.get(generados[1].tipo_insumo, []) if generados[1] else [],
+             generados[1]),
+        )
+        objetos = [MaterialOrden(orden_tiro=orden) for _ in definiciones]
+    if not objetos or len(objetos) != len(cantidades):
+        raise ValueError('Revise los datos de la orden.')
+    filas = []
+    version = [str(orden.pk), str(usuario.pk)]
+    for i, (categoria, _, opciones, ref) in enumerate(definiciones):
+        opciones = list(opciones)
+        elegido = ref if ref is not None else (opciones[0] if len(opciones) == 1 else None)
+        if elegido and not any(op.pk == elegido.pk for op in opciones):
+            elegido = None
+        filas.append(dict(clave=str(i), categoria=categoria, opciones=opciones,
+                          nombre_insumo=f'insumo_{i}', nombre_cantidad=f'material_{i}',
+                          seleccionado=str(elegido.pk) if elegido else '',
+                          stock=elegido.stock if elegido else None, tiene_stock=elegido is not None,
+                          cantidad=cantidades[i], calculado=cantidades[i], requerido=True))
+        version.append([str(objetos[i].pk), str(ref.pk) if ref else '', str(cantidades[i]),
+                        sorted(str(op.pk) for op in opciones)])
+    return objetos, filas, version
+
+
+def _guardar_editor_ot011(orden, usuario, datos):
+    objetos, filas, version = _editor_ot011(orden, usuario)
+    try:
+        anterior = signing.loads(datos.get('token_formulario', ''), salt='editor.ot011', max_age=900)
+    except signing.BadSignature:
+        raise ValueError('Formulario vencido o inválido. Revise los datos actuales.')
+    if anterior != version:
+        raise ValueError('La orden cambió. Revise los datos actuales.')
+    for obj, fila in zip(objetos, filas):
+        clave = datos.get(fila['nombre_insumo'], '')
+        opcion = next((op for op in fila['opciones'] if str(op.pk) == clave), None)
+        if opcion is None:
+            raise ValueError('Seleccione una opción activa de la categoría correspondiente.')
+        obj.insumo = opcion
+        obj.cantidad = _validar_cantidad_revision(datos.get(fila['nombre_cantidad'], ''), fila['categoria'])
+    for obj in objetos:
+        obj.save()
+    Auditoria.objects.create(usuario=usuario, accion='EDICIÓN DE MATERIALES',
+                            descripcion=f'Materiales revisados en la orden {orden.codigo_orden}.')
 
 
 @login_required
@@ -742,6 +797,7 @@ def editar_materiales(request, orden_id):
                     raise ValueError(
                         'La orden ya no está pendiente.'
                     )
+                orden.refresh_from_db()
 
                 if Despacho.objects.filter(
                     orden_tiro_id=orden_id
@@ -750,100 +806,8 @@ def editar_materiales(request, orden_id):
                         'La orden ya tiene un despacho.'
                     )
 
-                materiales = list(
-                    MaterialOrden.objects.filter(
-                        orden_tiro_id=orden_id
-                    ).order_by('id')
-                )
-
-                if not materiales:
-                    raise ValueError(
-                        'La orden no contiene materiales.'
-                    )
-
-                # Validar todos los datos antes de guardar.
-                for material in materiales:
-                    nueva_cantidad = request.POST.get(
-                        f'material_{material.id}'
-                    )
-
-                    nuevo_insumo = request.POST.get(
-                        f'insumo_{material.id}'
-                    )
-
-                    if (
-                        nueva_cantidad is not None
-                        and nueva_cantidad.strip()
-                    ):
-                        cantidad = Decimal(
-                            nueva_cantidad.strip().replace(
-                                ',', '.'
-                            )
-                        )
-
-                        if (
-                            not cantidad.is_finite()
-                            or cantidad <= 0
-                            or cantidad > Decimal('99999999.99')
-                            or cantidad != cantidad.quantize(
-                                Decimal('0.01')
-                            )
-                        ):
-                            raise ValueError(
-                                'Cantidad inválida para '
-                                f'el material {material.id}.'
-                            )
-
-                        material.cantidad = cantidad
-
-                    if (
-                        nuevo_insumo is not None
-                        and nuevo_insumo.strip()
-                    ):
-                        try:
-                            insumo_id = int(nuevo_insumo)
-                        except (ValueError, TypeError):
-                            raise ValueError(
-                                'Selecciona un producto válido.'
-                            )
-
-                        insumo = Insumo.objects.filter(
-                            id=insumo_id,
-                            estado=True
-                        ).first()
-
-                        if insumo is None:
-                            raise ValueError(
-                                'El producto seleccionado '
-                                'no existe o está inactivo.'
-                            )
-
-                        material.insumo = insumo
-
-                # Guardar solamente después de validar.
-                for material in materiales:
-                    material.save(
-                        update_fields=[
-                            'cantidad',
-                            'insumo'
-                        ]
-                    )
-
-                Auditoria.objects.create(
-                    usuario=request.user,
-                    accion='EDICIÓN DE MATERIALES',
-                    descripcion=(
-                        'Se actualizaron los materiales '
-                        f'de la orden {orden.codigo_orden}.'
-                    )
-                )
-
-            messages.success(
-                request,
-                'Los materiales de la orden se '
-                'actualizaron correctamente.'
-            )
-
+                _guardar_editor_ot011(orden, request.user, request.POST)
+            messages.success(request, 'Materiales guardados. La orden sigue pendiente.')
             return redirect('panel_bodeguero')
 
         except (ValueError, InvalidOperation) as error:
@@ -859,28 +823,14 @@ def editar_materiales(request, orden_id):
                 'por un problema de base de datos.'
             )
 
-    # Mostrar el formulario de edición.
-    materiales = MaterialOrden.objects.filter(
-        orden_tiro=orden
-    ).select_related(
-        'insumo'
-    )
-
-    insumos = Insumo.objects.filter(
-        estado=True
-    ).order_by(
-        'nombre_insumo'
-    )
-
-    return render(
-        request,
-        'despachos/editar_materiales.html',
-        {
-            'orden': orden,
-            'materiales': materiales,
-            'insumos': insumos
-        }
-    )
+    try:
+        objetos, filas, version = _editor_ot011(orden, request.user)
+    except (ValueError, InvalidOperation) as error:
+        messages.error(request, str(error))
+        return redirect('panel_bodeguero')
+    contexto = dict(orden=orden, filas_revision=filas,
+                    token_formulario=signing.dumps(version, salt='editor.ot011'))
+    return render(request, 'despachos/editar_materiales.html', contexto)
 
 
 # =====================================================================

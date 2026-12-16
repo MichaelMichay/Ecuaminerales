@@ -1,43 +1,65 @@
 {% extends 'base.html' %}
 {% block content %}
-<div class="container-fluid py-3">
+<div class="container-fluid px-0 py-2">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div><h3>Incorporación económica de locomotora</h3><p class="text-muted">Reconocimiento laboral de producción validada. No ejecuta pagos.</p></div>
-    <a class="btn btn-outline-secondary" href="{% url 'locomotora:preliquidacion' %}">Volver a preliquidación</a>
+    <div><h3 class="mb-1">Incorporación a guardias</h3><p class="text-muted mb-0">Revise y confirme los registros. No se ejecutan pagos.</p></div>
+    <a class="btn btn-outline-secondary" href="{% url 'locomotora:preliquidacion' %}{% if form.is_valid %}?mes={{ mes }}&amp;anio={{ anio }}{% if actividad %}&amp;actividad={{ actividad.pk }}{% endif %}{% endif %}">Volver a preliquidación</a>
   </div>
-  <form method="get" class="card card-body mb-3">
-    <div class="row g-3 align-items-end">
-      {% for campo in form %}<div class="col-12 col-md"><label for="{{ campo.id_for_label }}" class="form-label">{{ campo.label }}</label>{{ campo }}{{ campo.errors }}</div>{% endfor %}
-      <div class="col-12 col-md-auto"><button type="submit" class="btn btn-primary">Consultar</button></div>
+  <form method="get" class="card card-body shadow-sm mb-3">
+    {{ form.non_field_errors }}
+    <div class="row g-2 align-items-end">
+      {% for campo in form %}<div class="col-12 col-md"><label for="{{ campo.id_for_label }}" class="form-label">{{ campo.label }}</label>
+        {% if campo.name == 'actividad' and actividad_unica and actividad %}{{ campo.as_hidden }}<div class="form-control bg-light">{{ actividad.nombre }} <small class="text-success">(automática)</small></div>{% else %}{{ campo }}{% endif %}
+        {% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>{% endfor %}
+      <div class="col-12 col-md-auto d-grid"><button type="submit" class="btn btn-primary">Consultar</button></div>
     </div>
   </form>
   {% if form.is_valid %}
-  {% if bloqueado %}<div class="alert alert-warning">Período bloqueado para incorporaciones. Solo consulta.</div>{% endif %}
-  <div class="row g-3 mb-3">
-    <div class="col-md-6"><div class="card card-body"><small>Valor reconocido histórico (no pagado necesariamente)</small><strong class="fs-3">${{ total_historico|floatformat:2 }}</strong></div></div>
-    <div class="col-md-6"><div class="card card-body"><small>Valor estimado elegible</small><strong class="fs-3">${{ total_pendiente|floatformat:2 }}</strong></div></div>
-  </div>
-  <form method="post" class="card card-body">
-    {% csrf_token %}
-    <input type="hidden" name="mes" value="{{ mes }}"><input type="hidden" name="anio" value="{{ anio }}">
-    {% if actividad %}<input type="hidden" name="actividad" value="{{ actividad.pk }}">{% endif %}
-    {% if tarifas_lote %}<label for="tarifa-lote" class="form-label">Tarifa a confirmar en este lote</label>
-    <select id="tarifa-lote" name="tarifa" class="form-select mb-2" required>{% if tarifas_lote|length > 1 %}<option value="">Seleccione una tarifa</option>{% endif %}{% for valor in tarifas_lote %}<option value="{{ valor|stringformat:'s' }}">USD {{ valor|floatformat:2 }}</option>{% endfor %}</select>
-    <p class="small text-muted">Seleccione únicamente registros que tengan la misma tarifa del lote.</p>{% endif %}
-    <div class="table-responsive"><table class="table table-striped align-middle">
-      <thead><tr><th>Seleccionar</th><th>Fecha</th><th>Trabajador</th><th>Vagones validados</th><th>Tarifa USD</th><th>Valor USD</th><th>Estado</th></tr></thead>
-      <tbody>{% for fila in filas %}<tr>
-        <td>{% if fila.elegible %}<input class="form-check-input" type="checkbox" name="registros" value="{{ fila.r.pk }}" aria-label="Seleccionar registro {{ fila.r.pk }}">{% else %}—{% endif %}</td>
-        <td>{{ fila.r.fecha|date:'d/m/Y' }}</td><td>{{ fila.r.operador.get_full_name|default:fila.r.operador.username }}</td><td>{{ fila.r.cantidad_validada }}</td>
-        <td>{% if fila.vinculo %}{{ fila.vinculo.valor_unitario|floatformat:2 }}{% elif fila.elegible %}{{ fila.tarifa|floatformat:2 }}<div class="small text-muted">{{ fila.origen_tarifa }}</div>{% else %}—{% endif %}</td>
-        <td>{% if fila.vinculo %}{{ fila.vinculo.valor_total|floatformat:2 }}{% elif fila.elegible %}{{ fila.importe|floatformat:2 }}{% else %}—{% endif %}</td>
-        <td>{% if fila.elegible %}Pendiente de incorporar{% else %}{{ fila.motivo }}{% endif %}
-        {% if fila.vinculo and request.user.rol.nombre_rol == "Administrador" or fila.vinculo and request.user.is_superuser %}<a class="btn btn-sm btn-outline-secondary d-block mt-1" href="{% url 'locomotora:ajuste' fila.r.pk %}">Ajustes / historial</a>{% endif %}</td>
-      </tr>{% empty %}<tr><td colspan="7">No hay producción validada en el período.</td></tr>{% endfor %}</tbody>
-    </table></div>
-    {% if tarifas_lote and not bloqueado %}<p class="small text-muted">Seleccione hasta 100 registros. Al confirmar se conserva la tarifa indicada. Si una fila no es válida, se revierte toda la operación.</p>
-    <div><button type="submit" class="btn btn-primary">Confirmar incorporación seleccionada</button></div>{% endif %}
-  </form>
+    {% if bloqueado %}<div class="alert alert-warning">Período bloqueado. Solo consulta.</div>{% endif %}
+    {% if not actividad %}<div class="alert alert-warning">Seleccione una actividad activa por vagón para consultar los registros elegibles.</div>{% endif %}
+    <div class="row g-2 mb-3">
+      <div class="col-12 col-md-6"><div class="card card-body shadow-sm"><small>Reconocido desde locomotora (no necesariamente pagado)</small><strong class="fs-3 text-success">${{ total_historico|floatformat:2 }}</strong></div></div>
+      <div class="col-12 col-md-6"><div class="card card-body shadow-sm"><small>Pendiente elegible</small><strong class="fs-3">{% if actividad %}${{ total_pendiente|floatformat:2 }}{% else %}—{% endif %}</strong></div></div>
+    </div>
+    <p class="small text-muted">Las actividades manuales de otras fechas permanecen en guardias. Antes de confirmar, compruebe que los registros seleccionados representan trabajos nuevos y no remunerados previamente. Las coincidencias de fecha quedan bloqueadas para revisión.</p>
+    {% for lote in lotes %}
+      <form method="post" class="card card-body shadow-sm mb-3" onsubmit="if (!this.querySelector('input[name=registros]:checked')) { alert('Seleccione al menos un registro.'); return false; } return confirm('¿Confirmar la incorporación de los registros seleccionados a guardias?');">
+        {% csrf_token %}
+        <input type="hidden" name="mes" value="{{ mes }}"><input type="hidden" name="anio" value="{{ anio }}">
+        <input type="hidden" name="actividad" value="{{ actividad.pk }}"><input type="hidden" name="tarifa" value="{{ lote.tarifa|stringformat:'s' }}">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+          <div><h5 class="mb-1">Tarifa: ${{ lote.tarifa|floatformat:2 }} por vagón</h5><small class="text-muted">{{ lote.filas|length }} registro(s) · Total del lote: ${{ lote.total|floatformat:2 }}</small></div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="this.form.querySelectorAll('input[name=registros]').forEach(function(c){c.checked=true;});">Seleccionar todos</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="this.form.querySelectorAll('input[name=registros]').forEach(function(c){c.checked=false;});">Limpiar selección</button>
+          </div>
+        </div>
+        <div class="table-responsive"><table class="table table-striped align-middle">
+          <thead><tr><th>Seleccionar</th><th>Fecha</th><th>Trabajador</th><th class="text-end">Validados</th><th>Vigencia</th><th class="text-end">Valor USD</th></tr></thead>
+          <tbody>{% for fila in lote.filas %}<tr>
+            <td><input class="form-check-input" type="checkbox" name="registros" value="{{ fila.r.pk }}" aria-label="Seleccionar registro {{ fila.r.pk }}"></td>
+            <td>{{ fila.r.fecha|date:'d/m/Y' }}</td><td>{{ fila.r.operador.get_full_name|default:fila.r.operador.username }}</td><td class="text-end">{{ fila.r.cantidad_validada }}</td><td>{{ fila.origen_tarifa }}</td><td class="text-end">${{ fila.importe|floatformat:2 }}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+        <div><button type="submit" class="btn btn-success"><i class="bi bi-check-circle me-1"></i>Incorporar seleccionados</button></div>
+      </form>
+    {% empty %}
+      <div class="alert alert-light border">No hay registros elegibles para incorporar con los filtros actuales.</div>
+    {% endfor %}
+    {% if otras_filas %}
+      <section class="card card-body shadow-sm">
+        <h5>Registros incorporados o no elegibles</h5>
+        <div class="table-responsive"><table class="table table-striped align-middle mb-0">
+          <thead><tr><th>Fecha</th><th>Trabajador</th><th class="text-end">Validados</th><th class="text-end">Tarifa USD</th><th class="text-end">Valor USD</th><th>Estado</th></tr></thead>
+          <tbody>{% for fila in otras_filas %}<tr>
+            <td>{{ fila.r.fecha|date:'d/m/Y' }}</td><td>{{ fila.r.operador.get_full_name|default:fila.r.operador.username }}</td><td class="text-end">{{ fila.r.cantidad_validada }}</td>
+            <td class="text-end">{% if fila.vinculo %}{{ fila.vinculo.valor_unitario|floatformat:2 }}{% elif fila.tarifa is not None %}{{ fila.tarifa|floatformat:2 }}{% else %}—{% endif %}</td>
+            <td class="text-end">{% if fila.vinculo %}{{ fila.vinculo.valor_total|floatformat:2 }}{% else %}—{% endif %}</td>
+            <td>{{ fila.motivo }}{% if fila.vinculo and es_admin %}<a class="btn btn-sm btn-outline-secondary d-block mt-1" href="{% url 'locomotora:ajuste' fila.r.pk %}">Ajustes / historial</a>{% endif %}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+      </section>
+    {% endif %}
   {% endif %}
 </div>
 {% endblock %}

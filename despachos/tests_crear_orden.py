@@ -616,3 +616,182 @@ class PruebasCrearOrden(TestCase):
             MovimientoInventario.objects.count(),
             4
         )
+
+    def test_perforista_solicitud_sin_seleccion(self):
+        self.client.force_login(self.perforista)
+        respuesta = self.client.get(self.url)
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertNotContains(respuesta, 'name="explosivo_id"')
+        self.assertNotContains(respuesta, 'name="mecha_id"')
+        datos = self.datos_validos()
+        for campo in ('explosivo_id', 'mecha_id', 'perforista', 'bodeguero'):
+            datos.pop(campo)
+        respuesta = self.client.post(self.url, datos)
+        self.assertRedirects(respuesta, reverse('mis_ordenes_perforista'), fetch_redirect_response=False)
+        orden = OrdenTiro.objects.get()
+        self.assertEqual(orden.perforista, self.perforista)
+        self.assertEqual(orden.estado, 'PENDIENTE')
+        self.assertFalse(orden.materiales.exists())
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+        self.assertEqual(Auditoria.objects.filter(accion='SOLICITUD DE ORDEN').count(), 1)
+
+    def test_administrador_solicitud_sin_seleccion(self):
+        rol = Rol.objects.create(nombre_rol='Administrador')
+        admin = Usuario.objects.create_user(username='admin_test_usab', password='PruebaSegura123!',
+            cedula='0505050505', telefono='0993333333', rol=rol)
+        self.client.force_login(admin)
+        respuesta = self.client.get(self.url)
+        self.assertNotContains(respuesta, 'name="explosivo_id"')
+        self.assertNotContains(respuesta, 'name="mecha_id"')
+        datos = self.datos_validos()
+        datos.pop('explosivo_id')
+        datos.pop('mecha_id')
+        respuesta = self.client.post(self.url, datos)
+        self.assertEqual(respuesta.status_code, 302)
+        orden = OrdenTiro.objects.get()
+        self.assertEqual(orden.estado, 'PENDIENTE')
+        self.assertFalse(orden.materiales.exists())
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+
+    def test_solicitud_sin_revision_no_avanza_a_confirmacion(self):
+        self.client.force_login(self.perforista)
+        self.client.post(self.url, self.datos_validos())
+        orden = OrdenTiro.objects.get()
+        self.client.force_login(self.bodeguero)
+        respuesta = self.client.get(reverse('aprobar_orden_bodeguero', args=[orden.id]))
+        self.assertRedirects(respuesta, reverse('panel_bodeguero'), fetch_redirect_response=False)
+        orden.refresh_from_db()
+        self.assertEqual(orden.estado, 'PENDIENTE')
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+
+    def test_perforista_no_puede_configurar_materiales(self):
+        self.client.force_login(self.perforista)
+        self.client.post(self.url, self.datos_validos())
+        orden = OrdenTiro.objects.get()
+        datos = self.datos_validos()
+        datos['registro_nuevo'] = '1'
+        self.client.post(reverse('editar_materiales', args=[orden.id]), datos)
+        self.assertFalse(orden.materiales.exists())
+        self.assertFalse(Despacho.objects.exists())
+
+    def test_revision_inicial_conserva_estado_y_no_modifica_inventario(self):
+        self.client.force_login(self.perforista)
+        self.client.post(self.url, self.datos_validos())
+        orden = OrdenTiro.objects.get()
+        self.client.force_login(self.bodeguero)
+        url = reverse('editar_materiales', args=[orden.id])
+        self.assertNotContains(self.client.get(url), 'name="registro_nuevo"')
+        datos, _ = self._datos_revision_unificada(url)
+        respuesta = self.client.post(url, datos)
+        self.assertRedirects(respuesta, reverse('panel_bodeguero'), fetch_redirect_response=False)
+        orden.refresh_from_db()
+        self.assertEqual(orden.estado, 'PENDIENTE')
+        self.assertTrue(orden.materiales.exists())
+        cantidad_registros = orden.materiales.count()
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+        self.client.post(url, datos)
+        self.assertEqual(orden.materiales.count(), cantidad_registros)
+        self.assertEqual(Auditoria.objects.filter(accion='EDICIÓN DE MATERIALES').count(), 1)
+
+
+    def _orden_pendiente_para_revision_unificada(self):
+        self.client.force_login(self.perforista)
+        self.client.post(self.url, self.datos_validos())
+        orden = OrdenTiro.objects.get()
+        self.client.force_login(self.bodeguero)
+        return orden, reverse('editar_materiales', args=[orden.id])
+
+    def _datos_revision_unificada(self, url):
+        datos = self.datos_validos()
+        pagina = self.client.get(url)
+        self.assertEqual(pagina.status_code, 200)
+        filas = pagina.context['filas_revision']
+        self.assertEqual(len(filas), 4)
+        datos = {'token_formulario': pagina.context['token_formulario']}
+        self.assertTrue(datos['token_formulario'])
+        for fila in filas:
+            self.assertTrue(fila['opciones'])
+            datos[fila['nombre_cantidad']] = str(fila['cantidad'])
+            datos[fila['nombre_insumo']] = fila['seleccionado'] or str(fila['opciones'][0].pk)
+        return datos, pagina
+
+    def test_revision_unificada_abre_completa_y_guarda_una_vez(self):
+        orden, url = self._orden_pendiente_para_revision_unificada()
+        pagina = self.client.get(url)
+        self.assertContains(pagina, 'id="form-materiales"', count=1)
+        self.assertNotContains(pagina, 'Etapa 1 de 2')
+        self.assertNotContains(pagina, 'Pendiente de validación')
+        self.assertNotContains(pagina, 'vista_previa_materiales')
+        for i in range(4):
+            self.assertContains(pagina, f'name="material_{i}"')
+            self.assertIsNotNone(pagina.context['filas_revision'][i]['cantidad'])
+        datos, pagina = self._datos_revision_unificada(url)
+        # Abrir el formulario completo no escribe ningún registro.
+        self.assertFalse(orden.materiales.exists())
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+        self.assertFalse(Auditoria.objects.filter(accion='EDICIÓN DE MATERIALES').exists())
+        # Comprobar sobre datos ficticios que la edición y el registro son atómicos.
+        datos['material_0'] = str(
+            Decimal(pagina.context['filas_revision'][0]['cantidad']) + Decimal('0.01')
+        )
+        respuesta = self.client.post(url, datos)
+        self.assertRedirects(respuesta, reverse('panel_bodeguero'), fetch_redirect_response=False)
+        orden.refresh_from_db()
+        self.assertEqual(orden.estado, 'PENDIENTE')
+        materiales = list(orden.materiales.order_by('id'))
+        self.assertEqual(len(materiales), 4)
+        for i, material in enumerate(materiales):
+            self.assertEqual(material.cantidad, Decimal(datos[f'material_{i}']))
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+        self.assertEqual(Auditoria.objects.filter(accion='EDICIÓN DE MATERIALES').count(), 1)
+        registrada = self.client.get(url)
+        self.assertContains(registrada, 'id="form-materiales"', count=1)
+        self.assertNotContains(registrada, 'name="registro_nuevo"')
+        self.assertEqual(len(registrada.context['filas_revision']), 4)
+        self.assertEqual([f['nombre_insumo'] for f in registrada.context['filas_revision']],
+                         [f['nombre_insumo'] for f in pagina.context['filas_revision']])
+        editados, _ = self._datos_revision_unificada(url)
+        editados['material_0'] = str(materiales[0].cantidad + Decimal('0.01'))
+        self.assertEqual(self.client.post(url, editados).status_code, 302)
+        materiales[0].refresh_from_db()
+        self.assertEqual(materiales[0].cantidad, Decimal(editados['material_0']))
+        self.assertEqual(orden.materiales.count(), 4)
+        # Reenviar el formulario anterior no puede duplicar registros.
+        self.client.post(url, datos)
+        self.assertEqual(orden.materiales.count(), 4)
+        self.assertEqual(Auditoria.objects.filter(accion='EDICIÓN DE MATERIALES').count(), 2)
+
+    def test_revision_unificada_rechaza_formulario_manipulado_y_cantidad_invalida(self):
+        orden, url = self._orden_pendiente_para_revision_unificada()
+        datos, _ = self._datos_revision_unificada(url)
+        respuesta = self.client.post(url, dict(datos, token_formulario='no-valido'))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(orden.materiales.exists())
+        respuesta = self.client.post(url, dict(datos, material_0=''))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(orden.materiales.exists())
+        respuesta = self.client.post(url, dict(datos, insumo_1='no-valido'))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertFalse(orden.materiales.exists())
+        orden.refresh_from_db()
+        self.assertEqual(orden.estado, 'PENDIENTE')
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+        self.assertFalse(Auditoria.objects.filter(accion='EDICIÓN DE MATERIALES').exists())
+
+    def test_revision_unificada_no_admite_el_registro_preliminar_antiguo(self):
+        orden, url = self._orden_pendiente_para_revision_unificada()
+        datos = self.datos_validos()
+        self.client.post(url, dict(datos, revision_inicial='1'))
+        self.assertFalse(orden.materiales.exists())
+        self.client.post(url, dict(datos, vista_previa_materiales='1'))
+        self.assertFalse(orden.materiales.exists())
+        self.assertFalse(Despacho.objects.exists())
+        self.assertFalse(MovimientoInventario.objects.exists())
+        self.assertFalse(Auditoria.objects.filter(accion='EDICIÓN DE MATERIALES').exists())

@@ -52,7 +52,7 @@
                 <th>Nombre</th>
                 <th>Stock</th>
                 <th>Unidad</th>
-                <th>Número de Lote</th>
+                <th>Lotes registrados</th>
                 <th>Estado</th>
                 <th>Acciones</th>
               </tr>
@@ -73,7 +73,15 @@
 
                   <td>{{ insumo.unidad_medida }}</td>
 
-                  <td>{{ insumo.numero_lote }}</td>
+                  <td>
+                    {% if insumo.total_lotes_registrados == 0 %}
+                      <span class="text-muted">Sin lotes registrados</span>
+                    {% elif insumo.total_lotes_registrados == 1 %}
+                      <span class="badge bg-secondary">1 lote registrado</span>
+                    {% else %}
+                      <span class="badge bg-secondary">{{ insumo.total_lotes_registrados }} lotes registrados</span>
+                    {% endif %}
+                  </td>
 
                   <td>
                     {% if insumo.stock <= insumo.stock_minimo %}
@@ -113,7 +121,7 @@
                 </tr>
               {% empty %}
                 <tr>
-                  <td colspan="8" class="text-center text-muted">No existen insumos registrados.</td>
+                  <td colspan="6" class="text-center text-muted">No existen insumos registrados.</td>
                 </tr>
               {% endfor %}
             </tbody>

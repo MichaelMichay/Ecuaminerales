@@ -8,7 +8,7 @@
         <h3>Órdenes Pendientes</h3>
 
         <p class="text-muted">
-            Revisión de órdenes pendientes para aprobación o rechazo.
+            Solicitudes pendientes.
         </p>
 
         <hr>
@@ -35,18 +35,23 @@
 
                     <td>
                         <ul class="mb-0">
-                            <li>Dinamita: {{ item.materiales.dinamita }}</li>
-                            <li>Fulminantes: {{ item.materiales.fulminantes }}</li>
-                            <li>Mecha: {{ item.materiales.mecha }} metros</li>
-                            <li>Nitrato: {{ item.materiales.nitrato }}</li>
+                            {% for material in item.materiales %}
+                            <li>{{ material.insumo.nombre_insumo }}: {{ material.cantidad }}</li>
+                            {% empty %}
+                            <li class="text-muted">Sin cambios guardados</li>
+                            {% endfor %}
                         </ul>
                     </td>
 
                     <td>
+                        {% if item.materiales %}
                         <a href="{% url 'aprobar_orden_bodeguero' item.orden.id %}"
                            class="btn btn-success btn-sm">
                             Aprobar
                         </a>
+                        {% endif %}{% if item.materiales or puede_editar_borrador %}
+                        <a href="{% url 'editar_materiales' item.orden.id %}" class="btn btn-warning btn-sm">Revisar materiales</a>
+                        {% endif %}
 
                         <a href="{% url 'rechazar_orden_bodeguero' item.orden.id %}"
                            class="btn btn-danger btn-sm">

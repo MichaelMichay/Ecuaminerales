@@ -25,6 +25,11 @@ class TarifaForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['actividad'].queryset = TipoActividad.objects.filter(activo=True).filter(UNIDADES_VAGON).order_by('nombre')
+        self.fields['actividad'].empty_label = 'Seleccione una actividad'
+        if not self.is_bound and not self.initial.get('actividad'):
+            candidatas = list(self.fields['actividad'].queryset.values_list('pk', flat=True)[:2])
+            if len(candidatas) == 1:
+                self.initial['actividad'] = candidatas[0]
 
 
 def tarifa_en_fecha(actividad, fecha, vigencias=None):

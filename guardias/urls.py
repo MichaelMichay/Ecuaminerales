@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from .views_reportes_periodo import exportar_revision_periodo
 
 urlpatterns = [
     path('actividades/', views.lista_actividades, name='guardias_actividades'),
@@ -32,5 +33,10 @@ urlpatterns = [
     'registros/reporte/pdf/',
     views.reporte_diario_actividades_pdf,
     name='guardias_reporte_diario_pdf'
+),
+    path(
+    'exportar-periodo/',
+    exportar_revision_periodo,
+    name='guardias_exportar_periodo',
 ),
 ]

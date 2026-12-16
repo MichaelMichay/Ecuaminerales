@@ -2,33 +2,50 @@
 {% block content %}
 <div class="container-fluid px-0 py-2">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div><h3 class="mb-1">Preliquidación de locomotora</h3><p class="text-muted mb-0">Consulta económica preliminar por trabajador.</p></div>
-    {% if es_admin %}<a href="{% url 'locomotora:tarifas' %}" class="btn btn-outline-secondary">Configurar tarifas</a>{% endif %}
-    <a href="{% url 'locomotora:administracion' %}" class="btn btn-outline-primary">Volver a producción</a>
+    <div><h3 class="mb-1">Preliquidación de locomotora</h3><p class="text-muted mb-0">Consulta mensual de remuneración por producción validada.</p></div>
+    <div class="d-flex flex-wrap gap-2">
+      {% if es_admin %}<a href="{% url 'locomotora:tarifas' %}" class="btn btn-outline-secondary"><i class="bi bi-currency-dollar me-1"></i>Configurar tarifas</a>{% endif %}
+      <a href="{% url 'locomotora:administracion' %}" class="btn btn-outline-primary">Volver a producción</a>
+    </div>
   </div>
-  <div class="alert alert-info">Estimación bruta: importes reconocidos conservados y pendientes valorados según la fecha de producción. Sin vigencias configuradas se utiliza la tarifa actual del catálogo, no una tarifa histórica verificada. No representa el saldo pendiente. Para incorporar y consultar valores históricos, utilice Revisar e incorporar producción.</div>
   <form method="get" class="card card-body shadow-sm mb-3">
-    <div class="row g-3 align-items-end">
-      {% for campo in form %}<div class="col-12 col-md"><label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>{{ campo }}{% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}</div>{% endfor %}
-      <div class="col-12 col-md-auto"><button type="submit" class="btn btn-primary">Consultar</button></div>
+    {{ form.non_field_errors }}
+    <div class="row g-2 align-items-end">
+      {% for campo in form %}
+        <div class="col-12 col-md">
+          <label class="form-label" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+          {% if campo.name == 'actividad' and actividad_unica and actividad %}
+            {{ campo.as_hidden }}<div class="form-control bg-light">{{ actividad.nombre }} <small class="text-success">(automática)</small></div>
+          {% else %}{{ campo }}{% endif %}
+          {% for error in campo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+        </div>
+      {% endfor %}
+      <div class="col-12 col-md-auto d-grid"><button type="submit" class="btn btn-primary"><i class="bi bi-search me-1"></i>Consultar</button></div>
     </div>
   </form>
   {% if form.is_valid %}
-    <div class="mb-3"><a class="btn btn-outline-success" href="{% url 'locomotora:transferencia' %}?mes={{ form.cleaned_data.mes }}&amp;anio={{ form.cleaned_data.anio }}{% if actividad %}&amp;actividad={{ actividad.pk }}{% endif %}">Revisar e incorporar producción</a></div>
-    {% if sin_tarifa %}<div class="alert alert-warning">Hay {{ sin_tarifa }} registros sin tarifa aplicable; no se presenta un total incompleto.</div>{% endif %}
-    {% if mes_cerrado %}<div class="alert alert-warning">Existe una liquidación cerrada en el mes. Solo consulta.</div>{% endif %}
-    {% if not actividad %}<div class="alert alert-warning">Seleccione una actividad activa con unidad VAGON y tarifa positiva para calcular el importe. La producción se muestra sin valoración económica.</div>{% endif %}
-    <div class="row g-3 mb-3">
-      <div class="col-6"><div class="card card-body shadow-sm"><small class="text-muted">Vagones validados</small><strong class="fs-3">{{ total_validado }}</strong></div></div>
-      <div class="col-6"><div class="card card-body shadow-sm"><small class="text-muted">Valoración bruta</small><strong class="fs-3">{% if total_estimado is not None %}${{ total_estimado|floatformat:2 }}{% else %}—{% endif %}</strong></div></div>
+    {% if not actividad %}<div class="alert alert-warning">Seleccione una actividad por vagón. Si no hay opciones, revise las actividades activas en Guardias (unidad VAGON).</div>
+    {% elif sin_tarifa %}<div class="alert alert-warning">{{ sin_tarifa }} registro(s) sin tarifa aplicable. No se muestra un total incompleto. Revise las vigencias.</div>{% endif %}
+    {% if periodo_liquidado %}<div class="alert alert-warning">El período tiene liquidaciones generadas. Solo consulta.</div>{% endif %}
+    {% if actividad and not usa_vigencias %}<div class="alert alert-info py-2 small">Sin vigencias registradas: se usa el valor actual del catálogo, no una tarifa histórica verificada.</div>{% endif %}
+    <div class="row g-2 mb-3">
+      <div class="col-12 col-md-4"><div class="card card-body shadow-sm h-100"><small class="text-muted">Vagones validados</small><strong class="fs-3">{{ total_validado }}</strong></div></div>
+      <div class="col-12 col-md-4"><div class="card card-body shadow-sm h-100"><small class="text-muted">Valor bruto estimado</small><strong class="fs-3">{% if total_estimado is not None %}${{ total_estimado|floatformat:2 }}{% else %}—{% endif %}</strong></div></div>
+      <div class="col-12 col-md-4"><div class="card card-body shadow-sm h-100"><small class="text-muted">Ya reconocido en guardias</small><strong class="fs-3 text-success">${{ total_reconocido|floatformat:2 }}</strong></div></div>
     </div>
-    <div class="card card-body shadow-sm">
-      <div class="table-responsive"><table class="table table-striped align-middle">
-        <thead><tr><th>Trabajador</th><th>Registrados</th><th>Validados</th><th>Registros por revisar</th><th>Estimación USD</th><th>Actividades existentes*</th><th>Confirmado USD*</th><th>Liquidación</th></tr></thead>
-        <tbody>{% for r in filas %}<tr><td>{{ r.nombre }}</td><td>{{ r.registrados }}</td><td>{{ r.validados }}</td><td>{{ r.pendientes }}</td><td>{% if r.estimado is not None %}${{ r.estimado|floatformat:2 }}{% else %}—{% endif %}{% if r.sin_tarifa %}<div class="small text-warning">{{ r.sin_tarifa }} sin tarifa</div>{% endif %}</td><td>{% if actividad %}{{ r.existentes }}{% else %}—{% endif %}</td><td>{% if actividad %}${{ r.confirmado|floatformat:2 }}{% else %}—{% endif %}</td><td>{{ r.liquidacion }}{% if r.existentes %}<div class="text-warning small">Revisar posible duplicidad</div>{% endif %}</td></tr>{% empty %}<tr><td colspan="8" class="text-muted">No hay registros vigentes en este período.</td></tr>{% endfor %}</tbody>
+    <div class="card card-body shadow-sm mb-3">
+      <div class="table-responsive"><table class="table table-striped align-middle mb-0">
+        <thead><tr><th>Trabajador</th><th class="text-end">Registrados</th><th class="text-end">Validados</th><th class="text-end">Por revisar</th><th class="text-end">Estimación USD</th><th class="text-end">Reconocido USD</th><th>Liquidación</th></tr></thead>
+        <tbody>{% for r in filas %}<tr>
+          <td>{{ r.nombre }}{% if r.manuales_conflicto %}<div class="small text-warning">{{ r.manuales_conflicto }} actividad(es) manual(es) de la misma fecha: revisar duplicidad.</div>{% endif %}{% if r.manuales_otros %}<div class="small text-muted">{{ r.manuales_otros }} actividad(es) manual(es) sin coincidencia con producción pendiente de incorporar.</div>{% endif %}</td>
+          <td class="text-end">{{ r.registrados }}</td><td class="text-end">{{ r.validados }}</td><td class="text-end">{{ r.pendientes }}</td>
+          <td class="text-end">{% if r.estimado is not None %}${{ r.estimado|floatformat:2 }}{% else %}—{% endif %}{% if actividad and r.sin_tarifa %}<div class="small text-warning">{{ r.sin_tarifa }} sin tarifa</div>{% endif %}</td>
+          <td class="text-end">${{ r.reconocido|floatformat:2 }}</td><td>{{ r.liquidacion }}</td>
+        </tr>{% empty %}<tr><td colspan="7" class="text-muted py-3">No hay registros vigentes en este período.</td></tr>{% endfor %}</tbody>
       </table></div>
-      <p class="small text-muted mb-0">* Para la actividad seleccionada, en el mismo mes y trabajador. No prueba que la actividad existente corresponda a un registro específico de producción. No sumar ni restar automáticamente estos valores.</p>
+      <p class="small text-muted mt-2 mb-0">La estimación incluye lo reconocido y lo pendiente de valorar según la fecha de producción; no equivale al saldo pagadero. Los ingresos manuales se conservan en Mis ingresos. No se suman ni se restan de esta estimación; las coincidencias de fecha requieren revisión.</p>
     </div>
+    {% if actividad %}<a class="btn btn-success" href="{% url 'locomotora:transferencia' %}?mes={{ form.cleaned_data.mes }}&amp;anio={{ form.cleaned_data.anio }}&amp;actividad={{ actividad.pk }}"><i class="bi bi-clipboard-check me-1"></i>Revisar e incorporar producción</a>{% endif %}
   {% endif %}
 </div>
 {% endblock %}

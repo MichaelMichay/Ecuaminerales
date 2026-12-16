@@ -1,0 +1,28 @@
+{# Período consultado; no modifica las revisiones ni liquidaciones. #}
+<div class="card border-0 shadow-sm mb-3">
+  <div class="card-body py-3">
+    <h6 class="mb-2">{% if modo_cierre %}Informe general de cierre mensual{% else %}Exportar revisión de actividades{% endif %}</h6>
+    <p class="small text-muted mb-2">Período consultado: {{ mes }}/{{ anio }}.{% if modo_cierre %} Disponible después del cierre del mes.{% else %} El selector cambia el archivo exportado, no la tabla de revisión del día 15.{% endif %}</p>
+    <form method="get" action="{% url 'guardias_exportar_periodo' %}" class="d-flex align-items-end flex-wrap gap-2">
+      <input type="hidden" name="mes" value="{{ mes }}">
+      <input type="hidden" name="anio" value="{{ anio }}">
+      {% if modo_cierre %}
+        <input type="hidden" name="periodo" value="mes">
+        <input type="hidden" name="cierre" value="1">
+      {% else %}
+        <input type="hidden" name="cierre" value="0">
+        <div>
+          <label class="form-label small mb-1" for="periodo-exportacion">Período del reporte</label>
+          <select class="form-select form-select-sm" name="periodo" id="periodo-exportacion">
+            <option value="1">Primera quincena (1–15)</option>
+            <option value="2">Segunda quincena (16–fin de mes)</option>
+            <option value="mes">Mes completo (preliminar)</option>
+          </select>
+        </div>
+      {% endif %}
+      <button type="submit" class="btn btn-success btn-sm" name="formato" value="xlsx" {% if modo_cierre and not cierre_disponible %}disabled{% endif %}><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Exportar Excel</button>
+      <button type="submit" class="btn btn-danger btn-sm" name="formato" value="pdf" {% if modo_cierre and not cierre_disponible %}disabled{% endif %}><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
+    </form>
+    {% if modo_cierre and not cierre_disponible %}<p class="small text-muted mt-2 mb-0">Complete el cierre y resuelva las novedades pendientes para exportar el informe oficial. Puede consultar el resumen preliminar desde Revisión quincenal.</p>{% endif %}
+  </div>
+</div>

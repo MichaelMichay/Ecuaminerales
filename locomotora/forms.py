@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import Q
 from inventario.models import LugarConsumo
 from .models import LugarHabilitado, RegistroProduccion, fecha_actual
-
+from django.contrib.auth import get_user_model
 
 def estilos(form):
     for campo in form.fields.values():
@@ -66,31 +66,122 @@ class RevisionForm(forms.Form):
         return datos
 
 
+
 class FiltroProduccionForm(forms.Form):
-    fecha_inicio = forms.DateField(required=False, widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
-    fecha_fin = forms.DateField(required=False, widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
-    lugar = forms.ModelChoiceField(queryset=LugarConsumo.objects.none(), required=False, empty_label='Todos los lugares')
-    operador = forms.ModelChoiceField(queryset=get_user_model().objects.none(), required=False, empty_label='Todos los operadores')
-    turno = forms.ChoiceField(choices=[('', 'Todos los turnos'), *RegistroProduccion.Turno.choices], required=False)
-    estado = forms.ChoiceField(choices=[('', 'Todos los vigentes'), *RegistroProduccion.Estado.choices], required=False)
-    incluir_anulados = forms.BooleanField(required=False, label='Incluir anulados')
+
+    fecha_inicio = forms.DateField(
+        required=False,
+        widget=forms.DateInput(
+            format='%Y-%m-%d',
+            attrs={'type': 'date'}
+        )
+    )
+
+    fecha_fin = forms.DateField(
+        required=False,
+        widget=forms.DateInput(
+            format='%Y-%m-%d',
+            attrs={'type': 'date'}
+        )
+    )
+
+    lugar = forms.ModelChoiceField(
+        queryset=LugarConsumo.objects.none(),
+        required=False,
+        empty_label='Todos los lugares'
+    )
+
+    operador = forms.ModelChoiceField(
+        queryset=get_user_model().objects.none(),
+        required=False,
+        empty_label='Todos los operadores'
+    )
+
+    turno = forms.ChoiceField(
+        choices=[
+            ('', 'Todos los turnos'),
+            *RegistroProduccion.Turno.choices
+        ],
+        required=False
+    )
+
+    estado = forms.ChoiceField(
+        choices=[
+            ('', 'Todos los vigentes'),
+            *RegistroProduccion.Estado.choices
+        ],
+        required=False
+    )
+
+    incluir_anulados = forms.BooleanField(
+        required=False,
+        label='Incluir anulados'
+    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['lugar'].queryset = LugarConsumo.objects.filter(
-            Q(configuracion_locomotora__isnull=False) | Q(registros_produccion_locomotora__isnull=False)
-        ).distinct().order_by('nombre', 'pk')
-        self.fields['operador'].queryset = get_user_model().objects.filter(
-            registros_locomotora__isnull=False
-        ).distinct().order_by('last_name', 'first_name', 'username')
+
+        # ==========================================
+        # LUGARES HABILITADOS Y CON HISTORIAL
+        # ==========================================
+
+        self.fields['lugar'].queryset = (
+            LugarConsumo.objects.filter(
+                Q(configuracion_locomotora__isnull=False) |
+                Q(registros_produccion_locomotora__isnull=False)
+            )
+            .distinct()
+            .order_by('nombre', 'pk')
+        )
+
+        # ==========================================
+        # OPERADORES ACTIVOS Y CON HISTORIAL
+        # ==========================================
+
+        self.fields['operador'].queryset = (
+            get_user_model().objects.filter(
+                Q(
+                    rol__nombre_rol__iexact='Locomotora',
+                    is_active=True,
+                    estado=True
+                )
+                |
+                Q(registros_locomotora__isnull=False)
+            )
+            .distinct()
+            .order_by(
+                'last_name',
+                'first_name',
+                'username',
+                'pk'
+            )
+        )
+
+        # Mostrar apellidos y nombres completos.
+        self.fields['operador'].label_from_instance = (
+            lambda usuario: (
+                f'{usuario.last_name} {usuario.first_name}'.strip()
+                or usuario.username
+            ).upper()
+        )
+
+        # Conservar los estilos generales.
         estilos(self)
 
     def clean(self):
         datos = super().clean()
-        inicio, fin = datos.get('fecha_inicio'), datos.get('fecha_fin')
+
+        inicio = datos.get('fecha_inicio')
+        fin = datos.get('fecha_fin')
+
         if inicio and fin and inicio > fin:
-            self.add_error('fecha_fin', 'La fecha final debe ser igual o posterior a la inicial.')
+            self.add_error(
+                'fecha_fin',
+                'La fecha final debe ser igual o posterior a la inicial.'
+            )
+
         return datos
+
 
 
 class LugarHabilitadoForm(forms.ModelForm):

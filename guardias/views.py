@@ -9,7 +9,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -28,6 +28,7 @@ from .models import (
 from usuarios.models import Usuario
 from .presentacion import nombre_trabajador, orden_trabajadores
 from .control_locomotora import actividad_manual_reservada, produccion_sin_conciliar
+from .reportes_periodo import limites
 
 
 # El proyecto utiliza request.user.rol.nombre_rol.
@@ -492,20 +493,26 @@ def presentar_reclamo(request):
 @responsable
 def revision_quincenal(request):
     mes, anio = periodo(request)
-    registros = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, fecha__day__lte=15).exclude(estado='ANULADA')
+    inicio, fin = limites(anio, mes, '1')
+    registros = RegistroActividad.objects.filter(fecha__range=(inicio, fin)).exclude(estado='ANULADA')
     resumen = list(registros.values('usuario_id', 'usuario__first_name', 'usuario__last_name', 'usuario__username').annotate(
         actividades=Count('id'),
+        confirmado=Sum('valor_total', filter=Q(estado='CONFIRMADA'), default=Decimal('0.00')),
+        pendiente=Sum('valor_total', filter=Q(estado='PENDIENTE'), default=Decimal('0.00')),
     ).order_by(*orden_trabajadores('usuario__'), 'usuario_id'))
+    # Una sola lectura de revisiones, conservando la revisión más reciente.
+    revisiones = {}
+    for revision in RevisionQuincenal.objects.filter(
+        mes=mes, anio=anio, usuario_id__in=[fila['usuario_id'] for fila in resumen]
+    ).order_by('-fecha_revision', '-pk'):
+        revisiones.setdefault(revision.usuario_id, revision)
     for fila in resumen:
         nombre = ' '.join((fila['usuario__last_name'] + ' ' + fila['usuario__first_name']).split())
         fila['nombre_trabajador'] = (nombre or fila['usuario__username']).upper()
-        fila['confirmado'] = registros.filter(usuario_id=fila['usuario_id'], estado='CONFIRMADA').aggregate(s=Sum('valor_total'))['s'] or Decimal('0.00')
-        fila['pendiente'] = registros.filter(usuario_id=fila['usuario_id'], estado='PENDIENTE').aggregate(s=Sum('valor_total'))['s'] or Decimal('0.00')
-        fila['revision'] = RevisionQuincenal.objects.filter(usuario_id=fila['usuario_id'], mes=mes, anio=anio).first()
+        fila['revision'] = revisiones.get(fila['usuario_id'])
     return render(request, 'guardias/revision_quincenal.html', {
         'resumen': resumen, 'mes': mes, 'anio': anio,
     })
-
 
 @responsable
 @require_POST
@@ -552,13 +559,14 @@ def resolver_reclamo(request, id):
 @responsable
 def liquidaciones_administracion(request):
     mes, anio = periodo(request)
-    liquidaciones = LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by(*orden_trabajadores('usuario__'), 'usuario_id')
+    liquidaciones = list(LiquidacionMensual.objects.filter(mes=mes, anio=anio).select_related('usuario').order_by(*orden_trabajadores('usuario__'), 'usuario_id'))
     pendientes = RegistroActividad.objects.filter(fecha__month=mes, fecha__year=anio, estado__in=['PENDIENTE', 'IMPUGNADA']).count()
     reclamos = ReclamoActividad.objects.filter(mes=mes, anio=anio, estado='ABIERTO').count()
     return render(request, 'guardias/liquidaciones_admin.html', {
         'mes': mes, 'anio': anio, 'liquidaciones': liquidaciones,
         'pendientes': pendientes, 'reclamos_abiertos': reclamos,
-        'total': liquidaciones.aggregate(s=Sum('total_generado'))['s'] or Decimal('0.00'),
+        'total': sum((l.total_generado for l in liquidaciones), Decimal('0.00')),
+        'cierre_disponible': bool(liquidaciones) and all(l.estado == 'CERRADA' for l in liquidaciones) and not pendientes and not reclamos,
     })
 
 

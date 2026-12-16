@@ -8,7 +8,7 @@
             <div>
                 <h3>Panel del Bodeguero</h3>
                 <p class="text-muted mb-0">
-                    Revisión automática de materiales para despacho.
+                    Revise los materiales de las solicitudes pendientes. La aprobación es independiente.
                 </p>
             </div>
         </div>
@@ -23,7 +23,7 @@
                         <th>Código</th>
                         <th>Perforista</th>
                         <th>Lugar</th>
-                        <th>Materiales calculados</th>
+                        <th>Materiales</th>
                         <th>Estado</th>
                         <th>Acciones</th>
                     </tr>
@@ -55,6 +55,9 @@
 
                         <!-- Materiales -->
                         <td>
+                            {% if item.materiales %}
+                            <span class="badge bg-success mb-1">Registrados</span>
+                            {% endif %}
                             <ul class="mb-0 ps-3">
 
                                 {% for material in item.materiales %}
@@ -87,6 +90,8 @@
 
                                 </li>
 
+                                {% empty %}
+                                <li class="text-muted">Sin cambios guardados</li>
                                 {% endfor %}
 
                             </ul>
@@ -117,20 +122,26 @@
                         <td>
                             <div class="d-flex flex-wrap gap-1">
 
+                                {% if item.materiales %}
                                 <a href="{% url 'aprobar_orden_bodeguero' item.orden.id %}"
                                    class="btn btn-success btn-sm">
                                     Aprobar
                                 </a>
+                                {% endif %}
 
                                 <a href="{% url 'rechazar_orden_bodeguero' item.orden.id %}"
                                    class="btn btn-danger btn-sm">
                                     Rechazar
                                 </a>
 
+                                {% if item.materiales or puede_editar_borrador %}
                                 <a href="{% url 'editar_materiales' item.orden.id %}"
                                    class="btn btn-warning btn-sm">
-                                    Editar Materiales
+                                    Revisar materiales
                                 </a>
+                                {% else %}
+                                <span class="text-muted small">Revisión a cargo del bodeguero</span>
+                                {% endif %}
 
                             </div>
                         </td>

@@ -11,7 +11,7 @@ from django.views.decorators.http import require_http_methods
 from guardias.control_locomotora import UNIDADES_VAGON, es_vagon
 from guardias.models import HistorialActividad, LiquidacionMensual, RegistroActividad, TipoActividad
 from guardias.views import conflictos_asistencia
-from .economia import FiltroEconomiaForm, estimar
+from .economia import FiltroEconomiaForm, estimar, filtro_consulta, actividad_unica
 from .models import RegistroProduccion, TarifaVagon
 from .tarifas import tarifa_en_fecha
 from .permisos import acceso_revision, puede_administrar, rol_usuario, usuario_habilitado
@@ -43,6 +43,15 @@ def manuales_vagon(usuario_id, mes, anio):
         fecha__year=anio, tipo_actividad__in=tipos, produccion_locomotora__isnull=True).exclude(estado='ANULADA')
 
 
+def manuales_vagon_en_fecha(usuario_id, fecha):
+    """Conserva el historial mensual; bloquea coincidencias del mismo día.
+
+    No se filtra por lugar ni tarifa: una discrepancia en estos datos
+    también requiere revisión. No crea ni modifica actividades.
+    """
+    return manuales_vagon(usuario_id, fecha.month, fecha.year).filter(fecha=fecha)
+
+
 @transaction.atomic
 def incorporar(actor, ids, mes, anio, actividad_id, tarifa_esperada):
     if not usuario_habilitado(actor) or not (puede_administrar(actor) or rol_usuario(actor) == 'Encargado'):
@@ -70,8 +79,8 @@ def incorporar(actor, ids, mes, anio, actividad_id, tarifa_esperada):
             raise ErrorIncorporacion('No se permite reconocer la remuneración propia.')
         if RegistroActividad.objects.filter(produccion_locomotora=r).exists():
             raise ErrorIncorporacion(f'Registro #{r.pk}: ya tiene una actividad vinculada. Actualice la consulta.')
-        if manuales_vagon(r.operador_id, mes, anio).exists():
-            raise ErrorIncorporacion('Existen actividades manuales por vagón para este trabajador y mes. Concílielas antes de incorporar.')
+        if manuales_vagon_en_fecha(r.operador_id, r.fecha).exists():
+            raise ErrorIncorporacion(f'Registro #{r.pk}: existen actividades manuales por vagón para el trabajador en la misma fecha ({r.fecha:%d/%m/%Y}). Requiere conciliación.')
         if conflictos_asistencia([r.operador_id], r.fecha, actividad):
             raise ErrorIncorporacion(f'Registro #{r.pk}: existe una falta o actividad incompatible.')
         tarifa, origen_tarifa = tarifa_en_fecha(actividad, r.fecha, vigencias)
@@ -112,8 +121,8 @@ def transferencia(request):
         messages.error(request, 'Selección inválida. Revise el período, la tarifa y los registros seleccionados.')
         form = FiltroEconomiaForm(request.POST)
     else:
-        form = FiltroEconomiaForm(request.GET or {'mes': hoy.month, 'anio': hoy.year})
-    contexto = {'form': form, 'filas': [], 'total_historico': Decimal('0.00'), 'total_pendiente': Decimal('0.00')}
+        form = filtro_consulta(request.GET, hoy)
+    contexto = {'form': form, 'filas': [], 'total_historico': Decimal('0.00'), 'total_pendiente': Decimal('0.00'), 'actividad_unica': actividad_unica(form)}
     if form.is_valid():
         mes, anio, actividad = (form.cleaned_data[k] for k in ('mes', 'anio', 'actividad'))
         bloqueado = (anio > 2100 or (anio, mes) > (hoy.year, hoy.month) or
@@ -135,8 +144,8 @@ def transferencia(request):
                 motivo = 'Período bloqueado'
             elif r.fecha > hoy or r.operador_id == request.user.pk:
                 motivo = 'No elegible'
-            elif manuales_vagon(r.operador_id, mes, anio).exists():
-                motivo = 'Conciliar actividad manual existente'
+            elif manuales_vagon_en_fecha(r.operador_id, r.fecha).exists():
+                motivo = 'Conciliar actividad manual de la misma fecha'
             elif tarifa is None:
                 motivo = origen_tarifa
             elif conflictos_asistencia([r.operador_id], r.fecha, actividad):
@@ -146,5 +155,17 @@ def transferencia(request):
                 contexto['total_pendiente'] += importe
                 tarifas_lote.add(tarifa)
             contexto['filas'].append({'r': r, 'vinculo': vinculo, 'motivo': motivo, 'importe': importe, 'elegible': not motivo, 'tarifa': tarifa, 'origen_tarifa': origen_tarifa})
-        contexto.update(mes=mes, anio=anio, actividad=actividad, tarifas_lote=sorted(tarifas_lote), bloqueado=bloqueado, es_admin=puede_administrar(request.user))
+        # Cada formulario representa una sola tarifa y hasta 100 registros.
+        # El servicio existente vuelve a comprobar la tarifa y la elegibilidad.
+        lotes = []
+        for valor in sorted(tarifas_lote):
+            filas_tarifa = [f for f in contexto['filas'] if f['elegible'] and f['tarifa'] == valor]
+            for inicio in range(0, len(filas_tarifa), 100):
+                grupo = filas_tarifa[inicio:inicio + 100]
+                lotes.append({'tarifa': valor, 'filas': grupo,
+                              'total': sum((f['importe'] for f in grupo), Decimal('0.00'))})
+        contexto.update(mes=mes, anio=anio, actividad=actividad,
+                        tarifas_lote=sorted(tarifas_lote), bloqueado=bloqueado,
+                        es_admin=puede_administrar(request.user), lotes=lotes,
+                        otras_filas=[f for f in contexto['filas'] if not f['elegible']])
     return render(request, 'locomotora/transferencia.html', contexto)

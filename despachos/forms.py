@@ -70,6 +70,7 @@ class OrdenTiroForm(forms.ModelForm):
 
         self.fields['perforista'].empty_label = "Seleccione perforista"
         self.fields['bodeguero'].empty_label = "Seleccione bodeguero"
+        self.fields['lugar'].empty_label = "Seleccione lugar de consumo"
 
 
 class DetalleOrdenTiroForm(forms.ModelForm):
